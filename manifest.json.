@@ -1,0 +1,19 @@
+
+{
+  "id": "./",
+  "name": "REHOBOTH BUSINESS CONTROL",
+  "short_name": "REHOBOTH",
+  "description": "Gestion commerciale professionnelle de REHOBOTH GROUP",
+  "lang": "fr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f4f8",
+  "theme_color": "#101b35",
+  "categories": [
+    "business",
+    "productivity",
+    "finance"
+  ]
+}
