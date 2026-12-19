@@ -6,6 +6,27 @@ import {
   importData
 } from "./db.js";
 
+// Connexion sécurisée Supabase (la gestion locale reste disponible hors ligne).
+const SUPABASE_URL = "https://jwhpzqggmyojenffxsgj.supabase.co";
+const SUPABASE_KEY = "sb_publishable_iVWPQiYi187MqC931drdGA_744CkoOW";
+let supabase = null;
+let authSession = null;
+
+try {
+  const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
+  supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  authSession = data.session;
+  supabase.auth.onAuthStateChange((_event, session) => {
+    authSession = session;
+    render();
+  });
+} catch (error) {
+  console.warn("Connexion distante indisponible : mode local conservé.", error);
+}
+
+
 let state = loadData();
 let activePage = "dashboard";
 
@@ -293,6 +314,27 @@ function settingsPage() {
 }
 
 function render() {
+  if (supabase && !authSession) {
+    app.innerHTML = `
+      <main style="max-width:480px;margin:35px auto;padding:20px">
+        <section>
+          <h1>REHOBOTH GROUP</h1>
+          <h2>Connexion — BUSINESS CONTROL</h2>
+          <p>Connectez-vous avec le compte administrateur créé dans Supabase.</p>
+          <form id="login-form">
+            <label>Adresse e-mail</label>
+            <input name="email" type="email" autocomplete="username" required>
+            <label>Mot de passe</label>
+            <input name="password" type="password" autocomplete="current-password" required>
+            <button type="submit">Se connecter</button>
+          </form>
+          <p style="font-size:13px">Vos données commerciales locales ne sont pas supprimées.</p>
+        </section>
+      </main>
+    `;
+    return;
+  }
+
   const pages = {
     dashboard,
     products: productsPage,
@@ -314,6 +356,13 @@ function render() {
 }
 
 app.addEventListener("click", event => {
+  if (event.target.closest("#logout-btn") && supabase) {
+    supabase.auth.signOut().then(({ error }) => {
+      if (error) notify("Déconnexion impossible : " + error.message);
+    });
+    return;
+  }
+
   const pageButton = event.target.closest("[data-page]");
 
   if (pageButton) {
@@ -364,10 +413,26 @@ app.addEventListener("click", event => {
   }
 });
 
-app.addEventListener("submit", event => {
+app.addEventListener("submit", async event => {
   event.preventDefault();
 
   const form = event.target;
+
+  if (form.id === "login-form") {
+    const values = new FormData(form);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: String(values.get("email")).trim(),
+      password: String(values.get("password"))
+    });
+    if (error) {
+      notify("Connexion refusée : vérifiez l'adresse e-mail et le mot de passe.");
+      return;
+    }
+    authSession = data.session;
+    render();
+    notify("Connexion réussie.");
+    return;
+  }
   const data = new FormData(form);
 
   if (form.id === "product-form") {
