@@ -20,7 +20,13 @@ try {
   authSession = data.session;
   supabase.auth.onAuthStateChange((_event, session) => {
     authSession = session;
-    render();
+    if (session) {
+      loadRemoteContext();
+    } else {
+      remoteContext = null;
+      remoteStatus = "Déconnecté de Supabase.";
+      render();
+    }
   });
 } catch (error) {
   console.warn("Connexion distante indisponible : mode local conservé.", error);
@@ -29,6 +35,87 @@ try {
 
 let state = loadData();
 let activePage = "dashboard";
+let remoteContext = null;
+let remoteStatus = "Connexion distante en attente.";
+
+async function loadRemoteContext() {
+  if (!supabase || !authSession?.user?.id) {
+    remoteContext = null;
+    remoteStatus = "Mode local : connexion distante indisponible.";
+    return;
+  }
+
+  remoteStatus = "Vérification de l'espace REHOBOTH GROUP...";
+  render();
+
+  try {
+    const { data: memberships, error: memberError } = await supabase
+      .from("organization_members")
+      .select("organization_id, role, organizations(name)")
+      .eq("user_id", authSession.user.id);
+
+    if (memberError) throw memberError;
+
+    const membership = (memberships || []).find(
+      item => item.organizations?.name === "REHOBOTH GROUP"
+    );
+
+    if (!membership) {
+      throw new Error("Aucune appartenance à REHOBOTH GROUP pour ce compte.");
+    }
+
+    const { data: sites, error: siteError } = await supabase
+      .from("sites")
+      .select("id, name, active")
+      .eq("organization_id", membership.organization_id)
+      .eq("active", true);
+
+    if (siteError) throw siteError;
+
+    const selectedSite = (sites || []).find(
+      site => site.name === state.siteName
+    ) || (sites || [])[0];
+
+    if (!selectedSite) {
+      throw new Error("Aucun site actif n'est associé à REHOBOTH GROUP.");
+    }
+
+    const { data: products, error: productsError } = await supabase
+      .from("products")
+      .select("id, name, purchase_price, selling_price, site_stock(quantity, site_id)")
+      .eq("organization_id", membership.organization_id)
+      .eq("active", true);
+
+    if (productsError) throw productsError;
+
+    const { data: sales, error: salesError } = await supabase
+      .from("sales")
+      .select("id, reference, total_amount, status, created_at, sale_items(product_id, quantity, unit_price, purchase_price, subtotal)")
+      .eq("site_id", selectedSite.id)
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (salesError) throw salesError;
+
+    remoteContext = {
+      organizationId: membership.organization_id,
+      role: membership.role,
+      siteId: selectedSite.id,
+      siteName: selectedSite.name,
+      sites: sites || [],
+      products: products || [],
+      sales: sales || []
+    };
+
+    remoteStatus = "Connecté à Supabase — " + selectedSite.name;
+  } catch (error) {
+    remoteContext = null;
+    remoteStatus = "Synchronisation non activée : " + error.message;
+    console.error("Erreur de lecture Supabase :", error);
+  }
+
+  render();
+}
 
 const app = document.getElementById("app");
 
@@ -86,6 +173,8 @@ function header() {
       <h1>REHOBOTH GROUP</h1>
       <p>BUSINESS CONTROL</p>
       <small>${safe(state.siteName)}</small>
+      <p style="font-size:12px;color:#d5a642">${safe(remoteStatus)}</p>
+      ${supabase && authSession ? '<button id="logout-btn" type="button">Déconnexion</button>' : ""}
     </header>
 
     <nav style="display:flex;gap:6px;flex-wrap:wrap;padding:12px;background:#1c2b4b">
@@ -128,6 +217,13 @@ function dashboard() {
       <h2>Tableau de bord</h2>
       <p>Bienvenue dans votre espace de gestion commerciale.</p>
       <p><b>Site :</b> ${safe(state.siteName)}</p>
+      <p><b>État du serveur :</b> ${safe(remoteStatus)}</p>
+      ${remoteContext ? `
+        <p><b>Organisation :</b> REHOBOTH GROUP</p>
+        <p><b>Votre rôle :</b> ${safe(remoteContext.role)}</p>
+        <p><b>Articles dans Supabase :</b> ${remoteContext.products.length}</p>
+        <p><b>Ventes récentes dans Supabase :</b> ${remoteContext.sales.length}</p>
+      ` : ""}
     </section>
 
     <section>
@@ -429,6 +525,7 @@ app.addEventListener("submit", async event => {
       return;
     }
     authSession = data.session;
+    await loadRemoteContext();
     render();
     notify("Connexion réussie.");
     return;
@@ -516,6 +613,7 @@ app.addEventListener("submit", async event => {
 });
 
 render();
+if (authSession) loadRemoteContext();
 
 const status = document.getElementById("app-status");
 if (status) {
