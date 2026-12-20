@@ -37,6 +37,10 @@ let state = loadData();
 let activePage = "dashboard";
 let remoteContext = null;
 let remoteStatus = "Connexion distante en attente.";
+let businessUnits = [];
+let accountingData = { accounts: [], journals: [], fiscalYears: [], entries: [] };
+let accountingUnitId = null;
+let accountingError = "";
 
 async function loadRemoteContext() {
   if (!supabase || !authSession?.user?.id) {
@@ -72,6 +76,16 @@ async function loadRemoteContext() {
 
     if (siteError) throw siteError;
 
+    const { data: units, error: unitsError } = await supabase
+      .from("business_units")
+      .select("id, code, name, active")
+      .eq("organization_id", membership.organization_id)
+      .eq("active", true)
+      .order("name");
+    if (unitsError) throw unitsError;
+    businessUnits = units || [];
+    if (!accountingUnitId && businessUnits.length) accountingUnitId = businessUnits[0].id;
+
     const selectedSite = (sites || []).find(
       site => site.name === state.siteName
     ) || (sites || [])[0];
@@ -106,6 +120,8 @@ async function loadRemoteContext() {
       products: products || [],
       sales: sales || []
     };
+
+    await loadAccountingData();
 
     remoteStatus = "Connecté à Supabase — " + selectedSite.name;
   } catch (error) {
@@ -183,6 +199,7 @@ function header() {
         ["products", "Articles"],
         ["sales", "Ventes"],
         ["reports", "Rapports"],
+        ["accounting", "Comptabilité"],
         ["settings", "Paramètres"]
       ].map(([page, label]) => `
         <button data-page="${page}"
@@ -409,6 +426,81 @@ function settingsPage() {
   `;
 }
 
+
+
+async function loadAccountingData() {
+  accountingError = "";
+  if (!supabase || !remoteContext || !remoteContext.organizationId || !accountingUnitId) {
+    accountingData = { accounts: [], journals: [], fiscalYears: [], entries: [] };
+    return;
+  }
+  try {
+    const org = remoteContext.organizationId;
+    const unit = accountingUnitId;
+    const results = await Promise.all([
+      supabase.from("accounting_accounts").select("id, account_number, account_name, account_class, is_detail, is_active").eq("organization_id", org).eq("is_active", true).order("account_number"),
+      supabase.from("accounting_journals").select("id, code, name, journal_type, business_unit_id").eq("organization_id", org).eq("business_unit_id", unit).order("code"),
+      supabase.from("accounting_fiscal_years").select("id, name, start_date, end_date, status, business_unit_id").eq("organization_id", org).eq("business_unit_id", unit).order("start_date", { ascending: false }),
+      supabase.from("accounting_entries").select("id, entry_number, entry_date, description, reference, status, journal_id, fiscal_year_id, accounting_entry_lines(id, account_id, description, debit, credit)").eq("organization_id", org).eq("business_unit_id", unit).order("entry_date", { ascending: false }).limit(100)
+    ]);
+    for (const result of results) if (result.error) throw result.error;
+    accountingData = {
+      accounts: results[0].data || [],
+      journals: results[1].data || [],
+      fiscalYears: results[2].data || [],
+      entries: results[3].data || []
+    };
+  } catch (error) {
+    accountingError = error.message || "Chargement comptable impossible.";
+    accountingData = { accounts: [], journals: [], fiscalYears: [], entries: [] };
+    console.error("Comptabilité :", error);
+  }
+}
+
+async function changeAccountingUnit(unitId) {
+  accountingUnitId = unitId;
+  await loadAccountingData();
+  render();
+}
+
+function accountingPage() {
+  const unit = businessUnits.find(item => item.id === accountingUnitId);
+  const totalDebit = accountingData.entries.reduce((sum, entry) => sum + (entry.accounting_entry_lines || []).reduce((n, line) => n + Number(line.debit || 0), 0), 0);
+  const totalCredit = accountingData.entries.reduce((sum, entry) => sum + (entry.accounting_entry_lines || []).reduce((n, line) => n + Number(line.credit || 0), 0), 0);
+  const journalName = journalId => accountingData.journals.find(item => item.id === journalId)?.name || "—";
+  const yearName = yearId => accountingData.fiscalYears.find(item => item.id === yearId)?.name || "—";
+  let html = "";
+  html += "<section><h2>Comptabilité SYSCOHADA</h2><p>Consultation comptable de REHOBOTH GROUP.</p>";
+  html += "<label>Unité d'affaires</label><select id=\"accounting-unit\">";
+  html += businessUnits.map(item => "<option value=\"" + safe(item.id) + "\" " + (item.id === accountingUnitId ? "selected" : "") + ">" + safe(item.name) + " (" + safe(item.code) + ")</option>").join("");
+  html += "</select><p><b>Unité sélectionnée :</b> " + safe(unit ? unit.name : "Aucune unité") + "</p>";
+  if (accountingError) html += "<p style=\"color:#c0392b\">Erreur de lecture : " + safe(accountingError) + "</p>";
+  html += "</section>";
+  html += "<section><h2>Vue d'ensemble</h2>";
+  html += "<p>Comptes actifs : <b>" + accountingData.accounts.length + "</b></p>";
+  html += "<p>Journaux : <b>" + accountingData.journals.length + "</b></p>";
+  html += "<p>Exercices : <b>" + accountingData.fiscalYears.length + "</b></p>";
+  html += "<p>Écritures récentes : <b>" + accountingData.entries.length + "</b></p>";
+  html += "<p>Total débit chargé : <b>" + money(totalDebit) + "</b></p><p>Total crédit chargé : <b>" + money(totalCredit) + "</b></p>";
+  html += "<small>Totaux calculés sur les 100 dernières écritures chargées.</small></section>";
+  html += "<section><h2>Plan comptable</h2>";
+  html += accountingData.accounts.length ? accountingData.accounts.map(a => "<p><b>" + safe(a.account_number) + " — " + safe(a.account_name) + "</b><br><small>Classe " + a.account_class + " · " + (a.is_detail ? "Compte de détail" : "Compte collectif") + "</small></p>").join("") : "<p>Aucun compte actif enregistré. Le plan comptable devra être initialisé avant la saisie.</p>";
+  html += "</section><section><h2>Journaux de l'unité</h2>";
+  html += accountingData.journals.length ? accountingData.journals.map(j => "<p><b>" + safe(j.code) + " — " + safe(j.name) + "</b> · " + safe(j.journal_type) + "</p>").join("") : "<p>Aucun journal configuré pour cette unité.</p>";
+  html += "</section><section><h2>Exercices comptables</h2>";
+  html += accountingData.fiscalYears.length ? accountingData.fiscalYears.map(y => "<p><b>" + safe(y.name) + "</b> · " + safe(y.start_date) + " au " + safe(y.end_date) + " · " + (y.status === "open" ? "Ouvert" : "Clôturé") + "</p>").join("") : "<p>Aucun exercice comptable configuré pour cette unité.</p>";
+  html += "</section><section><h2>Dernières écritures</h2>";
+  html += accountingData.entries.length ? accountingData.entries.map(e => {
+    const lines = e.accounting_entry_lines || [];
+    const debit = lines.reduce((n, line) => n + Number(line.debit || 0), 0);
+    const credit = lines.reduce((n, line) => n + Number(line.credit || 0), 0);
+    return "<div style=\"border-bottom:1px solid #ddd;padding:12px 0\"><b>" + safe(e.entry_number) + " — " + safe(e.description) + "</b><p>" + safe(e.entry_date) + " · " + safe(journalName(e.journal_id)) + " · Exercice : " + safe(yearName(e.fiscal_year_id)) + "</p><p>Statut : <b>" + safe(e.status) + "</b> · Débit : " + money(debit) + " · Crédit : " + money(credit) + "</p><small>" + lines.length + " ligne(s)</small></div>";
+  }).join("") : "<p>Aucune écriture comptable enregistrée.</p>";
+  html += "</section><section><h2>Contrôle et sécurité</h2><p>La validation des écritures n'est pas encore activée. Elle devra contrôler l'équilibre débit/crédit, l'exercice ouvert et les comptes utilisés.</p><p>Les écritures validées ne devront jamais être modifiées ou supprimées directement.</p></section>";
+  return html;
+}
+
+
 function render() {
   if (supabase && !authSession) {
     app.innerHTML = `
@@ -436,6 +528,7 @@ function render() {
     products: productsPage,
     sales: salesPage,
     reports: reportsPage,
+    accounting: accountingPage,
     settings: settingsPage
   };
 
@@ -450,6 +543,10 @@ function render() {
     </footer>
   `;
 }
+
+app.addEventListener("change", event => {
+  if (event.target.id === "accounting-unit") changeAccountingUnit(event.target.value);
+});
 
 app.addEventListener("click", event => {
   if (event.target.closest("#logout-btn") && supabase) {
