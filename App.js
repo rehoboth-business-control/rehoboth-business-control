@@ -41,6 +41,7 @@ let businessUnits = [];
 let accountingData = { accounts: [], journals: [], fiscalYears: [], entries: [] };
 let accountingUnitId = null;
 let accountingError = "";
+let accountingUnitRole = null;
 
 async function loadRemoteContext() {
   if (!supabase || !authSession?.user?.id) {
@@ -465,6 +466,9 @@ async function changeAccountingUnit(unitId) {
 
 function accountingPage() {
   const unit = businessUnits.find(item => item.id === accountingUnitId);
+  const orgWideManager = ["pdg", "admin"].includes(remoteContext?.role);
+  const canManageUnit = orgWideManager || ["unit_manager", "accountant"].includes(accountingUnitRole);
+  const canManageChart = orgWideManager;
   const totalDebit = accountingData.entries.reduce((sum, entry) => sum + (entry.accounting_entry_lines || []).reduce((n, line) => n + Number(line.debit || 0), 0), 0);
   const totalCredit = accountingData.entries.reduce((sum, entry) => sum + (entry.accounting_entry_lines || []).reduce((n, line) => n + Number(line.credit || 0), 0), 0);
   const journalName = journalId => accountingData.journals.find(item => item.id === journalId)?.name || "—";
@@ -496,7 +500,22 @@ function accountingPage() {
     const credit = lines.reduce((n, line) => n + Number(line.credit || 0), 0);
     return "<div style=\"border-bottom:1px solid #ddd;padding:12px 0\"><b>" + safe(e.entry_number) + " — " + safe(e.description) + "</b><p>" + safe(e.entry_date) + " · " + safe(journalName(e.journal_id)) + " · Exercice : " + safe(yearName(e.fiscal_year_id)) + "</p><p>Statut : <b>" + safe(e.status) + "</b> · Débit : " + money(debit) + " · Crédit : " + money(credit) + "</p><small>" + lines.length + " ligne(s)</small></div>";
   }).join("") : "<p>Aucune écriture comptable enregistrée.</p>";
-  html += "</section><section><h2>Contrôle et sécurité</h2><p>La validation des écritures n'est pas encore activée. Elle devra contrôler l'équilibre débit/crédit, l'exercice ouvert et les comptes utilisés.</p><p>Les écritures validées ne devront jamais être modifiées ou supprimées directement.</p></section>";
+  if (canManageChart) {
+    html += "<section><h2>Créer un compte comptable</h2><form id=\"accounting-account-form\"><label>Numéro</label><input name=\"account_number\" required><label>Intitulé</label><input name=\"account_name\" required><label>Classe SYSCOHADA (1 à 9)</label><input name=\"account_class\" type=\"number\" min=\"1\" max=\"9\" step=\"1\" required><label><input name=\"is_detail\" type=\"checkbox\" checked> Compte de détail</label><button type=\"submit\">Créer le compte</button></form></section>";
+  }
+  if (canManageUnit) {
+    html += "<section><h2>Configurer l’unité</h2><form id=\"accounting-journal-form\"><h3>Nouveau journal</h3><label>Code</label><input name=\"code\" required><label>Nom</label><input name=\"name\" required><label>Type</label><input name=\"journal_type\" required><button type=\"submit\">Créer le journal</button></form>";
+    html += "<form id=\"accounting-year-form\"><h3>Nouvel exercice</h3><label>Nom</label><input name=\"name\" required><label>Début</label><input name=\"start_date\" type=\"date\" required><label>Fin</label><input name=\"end_date\" type=\"date\" required><button type=\"submit\">Créer l’exercice ouvert</button></form></section>";
+    const detailOptions = accountingData.accounts.filter(a => a.is_detail && a.is_active).map(a => "<option value=\"" + safe(a.id) + "\">" + safe(a.account_number) + " — " + safe(a.account_name) + "</option>").join("");
+    const journalOptions = accountingData.journals.map(j => "<option value=\"" + safe(j.id) + "\">" + safe(j.code) + " — " + safe(j.name) + "</option>").join("");
+    const yearOptions = accountingData.fiscalYears.filter(y => y.status === "open").map(y => "<option value=\"" + safe(y.id) + "\">" + safe(y.name) + " (" + safe(y.start_date) + " – " + safe(y.end_date) + ")</option>").join("");
+    html += "<section><h2>Préparer une écriture en brouillon</h2><form id=\"accounting-entry-form\"><label>Numéro de pièce</label><input name=\"entry_number\" required><label>Date</label><input name=\"entry_date\" type=\"date\" required><label>Journal</label><select name=\"journal_id\" required><option value=\"\">Choisir</option>" + journalOptions + "</select><label>Exercice ouvert</label><select name=\"fiscal_year_id\" required><option value=\"\">Choisir</option>" + yearOptions + "</select><label>Libellé</label><input name=\"description\" required>";
+    html += "<h3>Ligne 1</h3><label>Compte</label><select name=\"account1\" required><option value=\"\">Choisir</option>" + detailOptions + "</select><label>Débit</label><input name=\"debit1\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><label>Crédit</label><input name=\"credit1\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required>";
+    html += "<h3>Ligne 2</h3><label>Compte</label><select name=\"account2\" required><option value=\"\">Choisir</option>" + detailOptions + "</select><label>Débit</label><input name=\"debit2\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><label>Crédit</label><input name=\"credit2\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><button type=\"submit\">Enregistrer en brouillon</button></form><p>La validation définitive reste désactivée jusqu’à installation du contrôle sécurisé.</p></section>";
+  } else {
+    html += "<section><h2>Lecture seule</h2><p>Votre compte ne dispose pas des droits de gestion comptable pour cette unité.</p></section>";
+  }
+  html += "<section><h2>Contrôle et sécurité</h2><p>Les écritures sont préparées en brouillon uniquement. Aucune validation définitive n’est proposée à ce stade.</p><p>Les écritures validées devront être protégées et corrigées par contre-passation.</p></section>";
   return html;
 }
 
@@ -699,6 +718,42 @@ app.addEventListener("submit", async event => {
     notify("Vente enregistrée avec succès.");
   }
 
+  if (form.id === "accounting-account-form") {
+    if (!["pdg", "admin"].includes(remoteContext?.role)) { notify("Droit insuffisant pour modifier le plan comptable."); return; }
+    const account_number=String(data.get("account_number")).trim(), account_name=String(data.get("account_name")).trim(), account_class=Number(data.get("account_class"));
+    if (!account_number || !account_name || !Number.isInteger(account_class) || account_class<1 || account_class>9) { notify("Vérifiez les informations du compte."); return; }
+    const {error}=await supabase.from("accounting_accounts").insert({organization_id:remoteContext.organizationId,account_number,account_name,account_class,is_detail:data.has("is_detail"),is_active:true});
+    if(error){notify("Création impossible : "+error.message);return;} await loadAccountingData();render();notify("Compte comptable créé.");return;
+  }
+  if (form.id === "accounting-journal-form") {
+    if (!(["pdg","admin"].includes(remoteContext?.role) || ["unit_manager","accountant"].includes(accountingUnitRole))) {notify("Droit insuffisant.");return;}
+    const code=String(data.get("code")).trim(), name=String(data.get("name")).trim(), journal_type=String(data.get("journal_type")).trim();
+    if(!code||!name||!journal_type){notify("Tous les champs sont obligatoires.");return;}
+    const {error}=await supabase.from("accounting_journals").insert({organization_id:remoteContext.organizationId,business_unit_id:accountingUnitId,code,name,journal_type});
+    if(error){notify("Création du journal impossible : "+error.message);return;} await loadAccountingData();render();notify("Journal créé.");return;
+  }
+  if (form.id === "accounting-year-form") {
+    if (!(["pdg","admin"].includes(remoteContext?.role) || ["unit_manager","accountant"].includes(accountingUnitRole))) {notify("Droit insuffisant.");return;}
+    const name=String(data.get("name")).trim(), start_date=String(data.get("start_date")), end_date=String(data.get("end_date"));
+    if(!name||!start_date||!end_date||end_date<start_date){notify("Dates invalides.");return;}
+    const {error}=await supabase.from("accounting_fiscal_years").insert({organization_id:remoteContext.organizationId,business_unit_id:accountingUnitId,name,start_date,end_date,status:"open"});
+    if(error){notify("Création de l’exercice impossible : "+error.message);return;} await loadAccountingData();render();notify("Exercice ouvert créé.");return;
+  }
+  if (form.id === "accounting-entry-form") {
+    if (!(["pdg","admin"].includes(remoteContext?.role) || ["unit_manager","accountant"].includes(accountingUnitRole))) {notify("Droit insuffisant.");return;}
+    const entry_number=String(data.get("entry_number")).trim(), entry_date=String(data.get("entry_date")), journal_id=String(data.get("journal_id")), fiscal_year_id=String(data.get("fiscal_year_id")), description=String(data.get("description")).trim();
+    const year=accountingData.fiscalYears.find(y=>y.id===fiscal_year_id&&y.status==="open"), journal=accountingData.journals.find(j=>j.id===journal_id);
+    const lines=[1,2].map(n=>({account_id:String(data.get("account"+n)),debit:Number(data.get("debit"+n)),credit:Number(data.get("credit"+n))}));
+    const valid=lines.every(line=>{const a=accountingData.accounts.find(x=>x.id===line.account_id&&x.is_active&&x.is_detail);return a&&Number.isFinite(line.debit)&&Number.isFinite(line.credit)&&line.debit>=0&&line.credit>=0&&((line.debit>0&&line.credit===0)||(line.credit>0&&line.debit===0));});
+    const debit=lines.reduce((n,x)=>n+x.debit,0), credit=lines.reduce((n,x)=>n+x.credit,0);
+    if(!entry_number||!entry_date||!description||!year||!journal||!valid||debit<=0||Math.abs(debit-credit)>0.000001||entry_date<year.start_date||entry_date>year.end_date){notify("Écriture refusée : vérifiez comptes, montants équilibrés, journal et dates.");return;}
+    const {data:created,error:entryError}=await supabase.from("accounting_entries").insert({organization_id:remoteContext.organizationId,business_unit_id:accountingUnitId,fiscal_year_id,journal_id,entry_number,entry_date,description,status:"draft"}).select("id").single();
+    if(entryError){notify("Création du brouillon impossible : "+entryError.message);return;}
+    const payload=lines.map((x,i)=>({entry_id:created.id,account_id:x.account_id,debit:x.debit,credit:x.credit,organization_id:remoteContext.organizationId,description:description+" (ligne "+(i+1)+")"}));
+    const {error:lineError}=await supabase.from("accounting_entry_lines").insert(payload);
+    if(lineError){notify("Brouillon créé, mais erreur d’enregistrement des lignes. Ne pas valider. "+lineError.message);await loadAccountingData();render();return;}
+    await loadAccountingData();render();notify("Écriture équilibrée enregistrée en brouillon, non validée.");return;
+  }
   if (form.id === "settings-form") {
     state.siteName = String(data.get("siteName")).trim();
     state.settings.currency = data.get("currency");
