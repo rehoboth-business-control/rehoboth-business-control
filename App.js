@@ -3,23 +3,46 @@ import {
   loadData,
   saveData,
   exportData,
-  importData
+  importData,
+  SUPPORTED_CURRENCIES
 } from "./db.js";
 
-// Connexion sécurisée Supabase (la gestion locale reste disponible hors ligne).
 const SUPABASE_URL = "https://jwhpzqggmyojenffxsgj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iVWPQiYi187MqC931drdGA_744CkoOW";
+
 let supabase = null;
 let authSession = null;
 
+let state = loadData();
+let activePage = "dashboard";
+let remoteContext = null;
+let remoteStatus = "Connexion distante en attente.";
+
+const app = document.getElementById("app");
+
+const CURRENCIES = {
+  USD: "Dollar américain",
+  CDF: "Franc congolais",
+  UGX: "Shilling ougandais",
+  KES: "Shilling kényan",
+  RWF: "Franc rwandais"
+};
+
 try {
-  const { createClient } = await import("https://esm.sh/@supabase/supabase-js@2");
+  const { createClient } = await import(
+    "https://esm.sh/@supabase/supabase-js@2"
+  );
+
   supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
   const { data, error } = await supabase.auth.getSession();
   if (error) throw error;
+
   authSession = data.session;
+
   supabase.auth.onAuthStateChange((_event, session) => {
     authSession = session;
+
     if (session) {
       loadRemoteContext();
     } else {
@@ -29,14 +52,88 @@ try {
     }
   });
 } catch (error) {
-  console.warn("Connexion distante indisponible : mode local conservé.", error);
+  console.warn("Connexion distante indisponible.", error);
 }
 
+function id() {
+  return crypto.randomUUID
+    ? crypto.randomUUID()
+    : Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
 
-let state = loadData();
-let activePage = "dashboard";
-let remoteContext = null;
-let remoteStatus = "Connexion distante en attente.";
+function safe(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+function currencyName(currency) {
+  return CURRENCIES[currency] || currency;
+}
+
+function currentCurrency() {
+  return state.settings.currency || "USD";
+}
+
+function getRate(currency) {
+  if (currency === "CDF") return 1;
+
+  return Number(state.settings.exchangeRates?.[currency]) || 0;
+}
+
+function money(value, currency = currentCurrency()) {
+  try {
+    return new Intl.NumberFormat("fr-FR", {
+      style: "currency",
+      currency
+    }).format(Number(value) || 0);
+  } catch {
+    return (Number(value) || 0).toFixed(2) + " " + currency;
+  }
+}
+
+function toCDF(amount, currency, savedRate = null) {
+  const rate = currency === "CDF"
+    ? 1
+    : Number(savedRate) > 0
+      ? Number(savedRate)
+      : getRate(currency);
+
+  return {
+    value: Number(amount || 0) * rate,
+    rate,
+    estimated: !(Number(savedRate) > 0)
+  };
+}
+
+function persist() {
+  saveData(state);
+}
+
+function notify(message) {
+  let box = document.getElementById("notification");
+
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "notification";
+    box.style.cssText =
+      "position:fixed;bottom:20px;left:5%;width:90%;" +
+      "background:#101b35;color:white;padding:15px;" +
+      "border-radius:10px;text-align:center;z-index:9999";
+    document.body.appendChild(box);
+  }
+
+  box.textContent = message;
+  box.hidden = false;
+
+  setTimeout(() => {
+    box.hidden = true;
+  }, 3000);
+}
 
 async function loadRemoteContext() {
   if (!supabase || !authSession?.user?.id) {
@@ -45,7 +142,7 @@ async function loadRemoteContext() {
     return;
   }
 
-  remoteStatus = "Vérification de l'espace REHOBOTH GROUP...";
+  remoteStatus = "Vérification de REHOBOTH GROUP...";
   render();
 
   try {
@@ -61,7 +158,7 @@ async function loadRemoteContext() {
     );
 
     if (!membership) {
-      throw new Error("Aucune appartenance à REHOBOTH GROUP pour ce compte.");
+      throw new Error("Aucune appartenance à REHOBOTH GROUP.");
     }
 
     const { data: sites, error: siteError } = await supabase
@@ -77,7 +174,7 @@ async function loadRemoteContext() {
     ) || (sites || [])[0];
 
     if (!selectedSite) {
-      throw new Error("Aucun site actif n'est associé à REHOBOTH GROUP.");
+      throw new Error("Aucun site actif trouvé.");
     }
 
     const { data: products, error: productsError } = await supabase
@@ -111,60 +208,19 @@ async function loadRemoteContext() {
   } catch (error) {
     remoteContext = null;
     remoteStatus = "Synchronisation non activée : " + error.message;
-    console.error("Erreur de lecture Supabase :", error);
+    console.error(error);
   }
 
   render();
 }
 
-const app = document.getElementById("app");
-
-function id() {
-  return crypto.randomUUID
-    ? crypto.randomUUID()
-    : Date.now().toString(36) + Math.random().toString(36).slice(2);
-}
-
-function money(value) {
-  return new Intl.NumberFormat("fr-FR", {
-    style: "currency",
-    currency: state.settings.currency || "USD"
-  }).format(Number(value) || 0);
-}
-
-function safe(value) {
-  return String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[char]);
-}
-
-function notify(message) {
-  let box = document.getElementById("notification");
-
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "notification";
-    box.style.cssText =
-      "position:fixed;bottom:20px;left:10%;width:80%;" +
-      "background:#101b35;color:white;padding:15px;" +
-      "border-radius:10px;text-align:center;z-index:9999";
-    document.body.appendChild(box);
-  }
-
-  box.textContent = message;
-  box.hidden = false;
-
-  setTimeout(() => {
-    box.hidden = true;
-  }, 3000);
-}
-
-function persist() {
-  saveData(state);
+function currencyOptions(selected) {
+  return SUPPORTED_CURRENCIES.map(currency => `
+    <option value="${currency}"
+      ${selected === currency ? "selected" : ""}>
+      ${currency} — ${currencyName(currency)}
+    </option>
+  `).join("");
 }
 
 function header() {
@@ -173,8 +229,12 @@ function header() {
       <h1>REHOBOTH GROUP</h1>
       <p>BUSINESS CONTROL</p>
       <small>${safe(state.siteName)}</small>
-      <p style="font-size:12px;color:#d5a642">${safe(remoteStatus)}</p>
-      ${supabase && authSession ? '<button id="logout-btn" type="button">Déconnexion</button>' : ""}
+      <p style="font-size:12px;color:#d5a642">
+        ${safe(remoteStatus)}
+      </p>
+      ${supabase && authSession
+        ? '<button id="logout-btn" type="button">Déconnexion</button>'
+        : ""}
     </header>
 
     <nav style="display:flex;gap:6px;flex-wrap:wrap;padding:12px;background:#1c2b4b">
@@ -196,43 +256,50 @@ function header() {
 }
 
 function dashboard() {
-  const revenue = state.sales.reduce(
-    (sum, sale) => sum + Number(sale.total || 0), 0
-  );
-
-  const quantity = state.sales.reduce(
-    (sum, sale) => sum + Number(sale.quantity || 0), 0
-  );
-
   const stock = state.products.reduce(
-    (sum, product) => sum + Number(product.stock || 0), 0
+    (sum, p) => sum + Number(p.stock || 0), 0
   );
 
   const lowStock = state.products.filter(
-    product => product.stock <= product.minStock
+    p => Number(p.stock) <= Number(p.minStock)
   );
+
+  const revenueByCurrency = {};
+
+  state.sales.forEach(sale => {
+    const currency = sale.currency || "USD";
+    revenueByCurrency[currency] =
+      (revenueByCurrency[currency] || 0) + Number(sale.total || 0);
+  });
 
   return `
     <section>
       <h2>Tableau de bord</h2>
       <p>Bienvenue dans votre espace de gestion commerciale.</p>
       <p><b>Site :</b> ${safe(state.siteName)}</p>
+      <p><b>Devise de référence :</b> CDF</p>
       <p><b>État du serveur :</b> ${safe(remoteStatus)}</p>
+
       ${remoteContext ? `
         <p><b>Organisation :</b> REHOBOTH GROUP</p>
         <p><b>Votre rôle :</b> ${safe(remoteContext.role)}</p>
-        <p><b>Articles dans Supabase :</b> ${remoteContext.products.length}</p>
-        <p><b>Ventes récentes dans Supabase :</b> ${remoteContext.sales.length}</p>
+        <p><b>Articles Supabase :</b> ${remoteContext.products.length}</p>
+        <p><b>Ventes Supabase :</b> ${remoteContext.sales.length}</p>
       ` : ""}
     </section>
 
     <section>
       <h2>Situation commerciale</h2>
-      <p>Chiffre d'affaires : <b>${money(revenue)}</b></p>
       <p>Articles enregistrés : <b>${state.products.length}</b></p>
       <p>Unités en stock : <b>${stock}</b></p>
-      <p>Unités vendues : <b>${quantity}</b></p>
       <p>Nombre de ventes : <b>${state.sales.length}</b></p>
+    </section>
+
+    <section>
+      <h2>Chiffre d'affaires par devise</h2>
+      ${Object.entries(revenueByCurrency).map(([currency, amount]) => `
+        <p>${currency} : <b>${money(amount, currency)}</b></p>
+      `).join("") || "<p>Aucune vente enregistrée.</p>"}
     </section>
 
     <section>
@@ -250,7 +317,11 @@ function dashboard() {
     <section>
       <h2>Dernières ventes</h2>
       ${state.sales.slice(-5).reverse().map(s => `
-        <p>${safe(s.productName)} — ${s.quantity} unité(s) — ${money(s.total)}</p>
+        <p>
+          ${safe(s.productName)} —
+          ${s.quantity} unité(s) —
+          ${money(s.total, s.currency || "USD")}
+        </p>
       `).join("") || "<p>Aucune vente enregistrée.</p>"}
     </section>
   `;
@@ -273,6 +344,11 @@ function productsPage() {
         <input name="salePrice" type="number" min="0"
           step="0.01" required>
 
+        <label>Devise de l'article</label>
+        <select name="currency" required>
+          ${currencyOptions(currentCurrency())}
+        </select>
+
         <label>Quantité initiale</label>
         <input name="stock" type="number" min="0"
           step="1" required>
@@ -288,19 +364,25 @@ function productsPage() {
     <section>
       <h2>Inventaire des articles</h2>
 
-      ${state.products.map(p => `
-        <div style="border-bottom:1px solid #ddd;padding:12px 0">
-          <b>${safe(p.name)}</b>
-          <p>Stock : ${p.stock}</p>
-          <p>Prix d'achat : ${money(p.purchasePrice)}</p>
-          <p>Prix de vente : ${money(p.salePrice)}</p>
-          <p>Marge unitaire : ${money(p.salePrice - p.purchasePrice)}</p>
-          <button data-delete-product="${safe(p.id)}"
-            style="background:#c0392b">
-            Supprimer
-          </button>
-        </div>
-      `).join("") || "<p>Aucun article enregistré.</p>"}
+      ${state.products.map(p => {
+        const currency = p.currency || "USD";
+        return `
+          <div style="border-bottom:1px solid #ddd;padding:12px 0">
+            <b>${safe(p.name)}</b>
+            <p>Stock : ${p.stock}</p>
+            <p>Devise : ${currency}</p>
+            <p>Prix d'achat : ${money(p.purchasePrice, currency)}</p>
+            <p>Prix de vente : ${money(p.salePrice, currency)}</p>
+            <p>Marge unitaire :
+              ${money(p.salePrice - p.purchasePrice, currency)}
+            </p>
+            <button data-delete-product="${safe(p.id)}"
+              style="background:#c0392b">
+              Supprimer
+            </button>
+          </div>
+        `;
+      }).join("") || "<p>Aucun article enregistré.</p>"}
     </section>
   `;
 }
@@ -316,7 +398,8 @@ function salesPage() {
           <option value="">Sélectionner un article</option>
           ${state.products.map(p => `
             <option value="${safe(p.id)}" ${p.stock <= 0 ? "disabled" : ""}>
-              ${safe(p.name)} — Stock : ${p.stock}
+              ${safe(p.name)} — ${p.stock} en stock —
+              ${money(p.salePrice, p.currency || "USD")}
             </option>
           `).join("")}
         </select>
@@ -331,47 +414,90 @@ function salesPage() {
 
     <section>
       <h2>Historique des ventes</h2>
-      ${state.sales.slice().reverse().map(s => `
-        <div style="border-bottom:1px solid #ddd;padding:12px 0">
-          <b>${safe(s.productName)}</b>
-          <p>Quantité : ${s.quantity}</p>
-          <p>Total : ${money(s.total)}</p>
-          <small>${safe(s.date)}</small>
-        </div>
-      `).join("") || "<p>Aucune vente enregistrée.</p>"}
+      ${state.sales.slice().reverse().map(s => {
+        const currency = s.currency || "USD";
+        return `
+          <div style="border-bottom:1px solid #ddd;padding:12px 0">
+            <b>${safe(s.productName)}</b>
+            <p>Quantité : ${s.quantity}</p>
+            <p>Total : ${money(s.total, currency)}</p>
+            <p>Devise : ${currency}</p>
+            <small>${safe(s.date)}</small>
+          </div>
+        `;
+      }).join("") || "<p>Aucune vente enregistrée.</p>"}
     </section>
   `;
 }
 
 function reportsPage() {
-  const revenue = state.sales.reduce(
-    (sum, s) => sum + Number(s.total || 0), 0
-  );
+  const totals = {};
+  let consolidatedCDF = 0;
+  let estimatedConversions = 0;
+  let totalProfitCDF = 0;
 
-  const profit = state.sales.reduce(
-    (sum, s) => sum +
-      (Number(s.unitPrice) - Number(s.purchasePrice)) *
-      Number(s.quantity), 0
-  );
+  state.sales.forEach(sale => {
+    const currency = sale.currency || "USD";
+    const amount = Number(sale.total || 0);
 
-  const expenses = state.sales.reduce(
-    (sum, s) => sum +
-      Number(s.purchasePrice) * Number(s.quantity), 0
-  );
+    totals[currency] = (totals[currency] || 0) + amount;
+
+    const conversion = toCDF(
+      amount,
+      currency,
+      sale.exchangeRateCdfPerUnit
+    );
+
+    consolidatedCDF += conversion.value;
+
+    if (conversion.estimated && currency !== "CDF") {
+      estimatedConversions++;
+    }
+
+    const profit =
+      (Number(sale.unitPrice || 0) -
+       Number(sale.purchasePrice || 0)) *
+      Number(sale.quantity || 0);
+
+    totalProfitCDF += toCDF(
+      profit,
+      currency,
+      sale.exchangeRateCdfPerUnit
+    ).value;
+  });
 
   return `
     <section>
-      <h2>Rapport commercial</h2>
-      <p>Chiffre d'affaires : <b>${money(revenue)}</b></p>
-      <p>Coût des articles vendus : ${money(expenses)}</p>
-      <p>Marge brute estimée : <b>${money(profit)}</b></p>
+      <h2>Rapport commercial par devise</h2>
+
+      ${Object.entries(totals).map(([currency, amount]) => `
+        <p>${currency} : <b>${money(amount, currency)}</b></p>
+      `).join("") || "<p>Aucune transaction.</p>"}
+    </section>
+
+    <section>
+      <h2>Rapport consolidé en CDF</h2>
+      <p>Chiffre d'affaires converti :</p>
+      <h2>${money(consolidatedCDF, "CDF")}</h2>
+      <p>Marge brute estimée :</p>
+      <h3>${money(totalProfitCDF, "CDF")}</h3>
       <p>Nombre de transactions : ${state.sales.length}</p>
+      <p>Conversions utilisant un taux actuel faute de taux historique :
+        ${estimatedConversions}
+      </p>
+      <small>
+        Les conversions des anciennes opérations sans taux enregistré
+        sont indicatives et non des valeurs historiques certifiées.
+      </small>
     </section>
 
     <section>
       <h2>État du stock</h2>
       ${state.products.map(p => `
-        <p>${safe(p.name)} : ${p.stock} unité(s)</p>
+        <p>
+          ${safe(p.name)} : ${p.stock} unité(s) —
+          ${money(p.salePrice, p.currency || "USD")}
+        </p>
       `).join("") || "<p>Aucun stock disponible.</p>"}
     </section>
   `;
@@ -386,15 +512,44 @@ function settingsPage() {
         <label>Nom du site</label>
         <input name="siteName" value="${safe(state.siteName)}" required>
 
-        <label>Devise</label>
+        <label>Devise par défaut pour les nouveaux articles</label>
         <select name="currency">
-          <option value="USD" ${state.settings.currency === "USD" ? "selected" : ""}>USD</option>
-          <option value="CDF" ${state.settings.currency === "CDF" ? "selected" : ""}>CDF</option>
-          <option value="EUR" ${state.settings.currency === "EUR" ? "selected" : ""}>EUR</option>
+          ${currencyOptions(currentCurrency())}
         </select>
 
         <button type="submit">Enregistrer les paramètres</button>
       </form>
+    </section>
+
+    <section>
+      <h2>Taux de change</h2>
+      <p>
+        Saisissez la valeur d'une unité de chaque devise en francs congolais.
+        Exemple : si 1 USD vaut 2 800 CDF, saisissez 2800.
+      </p>
+
+      <form id="rates-form">
+        ${SUPPORTED_CURRENCIES.filter(c => c !== "CDF").map(currency => `
+          <label>1 ${currency} = combien de CDF ?</label>
+          <input
+            name="rate_${currency}"
+            type="number"
+            min="0.000001"
+            step="any"
+            value="${safe(getRate(currency) || "")}"
+            required
+          >
+        `).join("")}
+
+        <p><b>1 CDF = 1 CDF</b></p>
+        <button type="submit">Enregistrer les taux</button>
+      </form>
+
+      <small>
+        Les taux initiaux sont provisoires. Vérifiez les cours réels
+        avant toute opération. Une modification des taux n'altère pas
+        les taux déjà enregistrés dans les ventes.
+      </small>
     </section>
 
     <section>
@@ -416,15 +571,23 @@ function render() {
         <section>
           <h1>REHOBOTH GROUP</h1>
           <h2>Connexion — BUSINESS CONTROL</h2>
-          <p>Connectez-vous avec le compte administrateur créé dans Supabase.</p>
+          <p>Connectez-vous avec votre compte administrateur.</p>
+
           <form id="login-form">
             <label>Adresse e-mail</label>
-            <input name="email" type="email" autocomplete="username" required>
+            <input name="email" type="email"
+              autocomplete="username" required>
+
             <label>Mot de passe</label>
-            <input name="password" type="password" autocomplete="current-password" required>
+            <input name="password" type="password"
+              autocomplete="current-password" required>
+
             <button type="submit">Se connecter</button>
           </form>
-          <p style="font-size:13px">Vos données commerciales locales ne sont pas supprimées.</p>
+
+          <p style="font-size:13px">
+            Vos données commerciales locales ne sont pas supprimées.
+          </p>
         </section>
       </main>
     `;
@@ -516,20 +679,24 @@ app.addEventListener("submit", async event => {
 
   if (form.id === "login-form") {
     const values = new FormData(form);
+
     const { data, error } = await supabase.auth.signInWithPassword({
       email: String(values.get("email")).trim(),
       password: String(values.get("password"))
     });
+
     if (error) {
-      notify("Connexion refusée : vérifiez l'adresse e-mail et le mot de passe.");
+      notify("Connexion refusée : vérifiez vos identifiants.");
       return;
     }
+
     authSession = data.session;
     await loadRemoteContext();
     render();
     notify("Connexion réussie.");
     return;
   }
+
   const data = new FormData(form);
 
   if (form.id === "product-form") {
@@ -538,13 +705,24 @@ app.addEventListener("submit", async event => {
     const salePrice = Number(data.get("salePrice"));
     const stock = Number(data.get("stock"));
     const minStock = Number(data.get("minStock"));
+    const currency = String(data.get("currency"));
 
     if (
-      !name || purchasePrice < 0 || salePrice < 0 ||
+      !name ||
+      !SUPPORTED_CURRENCIES.includes(currency) ||
+      !Number.isFinite(purchasePrice) || purchasePrice < 0 ||
+      !Number.isFinite(salePrice) || salePrice < 0 ||
       !Number.isInteger(stock) || stock < 0 ||
       !Number.isInteger(minStock) || minStock < 0
     ) {
       notify("Vérifiez les informations saisies.");
+      return;
+    }
+
+    const rate = getRate(currency);
+
+    if (rate <= 0) {
+      notify("Configurez d'abord le taux de cette devise.");
       return;
     }
 
@@ -553,6 +731,7 @@ app.addEventListener("submit", async event => {
       name,
       purchasePrice,
       salePrice,
+      currency,
       stock,
       minStock,
       createdAt: new Date().toISOString()
@@ -561,15 +740,14 @@ app.addEventListener("submit", async event => {
     persist();
     render();
     notify("Article enregistré avec succès.");
+    return;
   }
 
   if (form.id === "sale-form") {
     const productId = data.get("productId");
     const quantity = Number(data.get("quantity"));
 
-    const product = state.products.find(
-      p => p.id === productId
-    );
+    const product = state.products.find(p => p.id === productId);
 
     if (
       !product ||
@@ -581,7 +759,15 @@ app.addEventListener("submit", async event => {
       return;
     }
 
-    const total = product.salePrice * quantity;
+    const currency = product.currency || "USD";
+    const rate = getRate(currency);
+
+    if (rate <= 0) {
+      notify("Taux de change manquant pour " + currency + ".");
+      return;
+    }
+
+    const total = Number(product.salePrice) * quantity;
 
     state.sales.push({
       id: id(),
@@ -591,6 +777,8 @@ app.addEventListener("submit", async event => {
       unitPrice: product.salePrice,
       purchasePrice: product.purchasePrice,
       total,
+      currency,
+      exchangeRateCdfPerUnit: rate,
       date: new Date().toISOString(),
       site: state.siteName
     });
@@ -600,22 +788,60 @@ app.addEventListener("submit", async event => {
     persist();
     render();
     notify("Vente enregistrée avec succès.");
+    return;
   }
 
   if (form.id === "settings-form") {
-    state.siteName = String(data.get("siteName")).trim();
-    state.settings.currency = data.get("currency");
+    const siteName = String(data.get("siteName")).trim();
+    const currency = String(data.get("currency"));
+
+    if (!siteName || !SUPPORTED_CURRENCIES.includes(currency)) {
+      notify("Vérifiez les paramètres.");
+      return;
+    }
+
+    state.siteName = siteName;
+    state.settings.currency = currency;
 
     persist();
     render();
     notify("Paramètres enregistrés.");
+    return;
+  }
+
+  if (form.id === "rates-form") {
+    const newRates = { ...state.settings.exchangeRates };
+
+    for (const currency of SUPPORTED_CURRENCIES) {
+      if (currency === "CDF") continue;
+
+      const rate = Number(data.get("rate_" + currency));
+
+      if (!Number.isFinite(rate) || rate <= 0) {
+        notify("Tous les taux doivent être supérieurs à zéro.");
+        return;
+      }
+
+      newRates[currency] = rate;
+    }
+
+    newRates.CDF = 1;
+    state.settings.exchangeRates = newRates;
+
+    persist();
+    render();
+    notify("Taux de change enregistrés.");
   }
 });
 
 render();
-if (authSession) loadRemoteContext();
+
+if (authSession) {
+  loadRemoteContext();
+}
 
 const status = document.getElementById("app-status");
+
 if (status) {
   status.textContent = "Application initialisée.";
 }
