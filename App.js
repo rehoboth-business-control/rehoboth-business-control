@@ -438,6 +438,9 @@ async function loadAccountingData() {
   try {
     const org = remoteContext.organizationId;
     const unit = accountingUnitId;
+    const { data: unitMembership, error: unitMembershipError } = await supabase.from("business_unit_members").select("role").eq("user_id", authSession.user.id).eq("business_unit_id", unit).maybeSingle();
+    if (unitMembershipError) throw unitMembershipError;
+    accountingUnitRole = unitMembership?.role || null;
     const results = await Promise.all([
       supabase.from("accounting_accounts").select("id, account_number, account_name, account_class, is_detail, is_active").eq("organization_id", org).eq("is_active", true).order("account_number"),
       supabase.from("accounting_journals").select("id, code, name, journal_type, business_unit_id").eq("organization_id", org).eq("business_unit_id", unit).order("code"),
