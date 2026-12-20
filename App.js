@@ -143,9 +143,13 @@ function id() {
 }
 
 function money(value) {
+  return moneyIn(value, state.settings.currency || "USD");
+}
+
+function moneyIn(value, currency) {
   return new Intl.NumberFormat("fr-FR", {
     style: "currency",
-    currency: state.settings.currency || "USD"
+    currency
   }).format(Number(value) || 0);
 }
 
@@ -445,7 +449,7 @@ async function loadAccountingData() {
       supabase.from("accounting_accounts").select("id, account_number, account_name, account_class, is_detail, is_active").eq("organization_id", org).eq("is_active", true).order("account_number"),
       supabase.from("accounting_journals").select("id, code, name, journal_type, business_unit_id").eq("organization_id", org).eq("business_unit_id", unit).order("code"),
       supabase.from("accounting_fiscal_years").select("id, name, start_date, end_date, status, business_unit_id").eq("organization_id", org).eq("business_unit_id", unit).order("start_date", { ascending: false }),
-      supabase.from("accounting_entries").select("id, entry_number, entry_date, description, reference, status, journal_id, fiscal_year_id, accounting_entry_lines(id, account_id, description, debit, credit)").eq("organization_id", org).eq("business_unit_id", unit).order("entry_date", { ascending: false }).limit(100)
+      supabase.from("accounting_entries").select("id, entry_number, entry_date, description, reference, status, journal_id, fiscal_year_id, currency, exchange_rate_cdf_per_usd, accounting_entry_lines(id, account_id, description, debit, credit)").eq("organization_id", org).eq("business_unit_id", unit).order("entry_date", { ascending: false }).limit(100)
     ]);
     for (const result of results) if (result.error) throw result.error;
     accountingData = {
@@ -472,8 +476,24 @@ function accountingPage() {
   const orgWideManager = ["pdg", "admin"].includes(remoteContext?.role);
   const canManageUnit = orgWideManager || ["unit_manager", "accountant"].includes(accountingUnitRole);
   const canManageChart = orgWideManager;
-  const totalDebit = accountingData.entries.reduce((sum, entry) => sum + (entry.accounting_entry_lines || []).reduce((n, line) => n + Number(line.debit || 0), 0), 0);
-  const totalCredit = accountingData.entries.reduce((sum, entry) => sum + (entry.accounting_entry_lines || []).reduce((n, line) => n + Number(line.credit || 0), 0), 0);
+  const convertedTotals = accountingData.entries.reduce((totals, entry) => {
+    const rate = Number(entry.exchange_rate_cdf_per_usd);
+    const currency = entry.currency || "USD";
+    for (const line of (entry.accounting_entry_lines || [])) {
+      for (const side of ["debit", "credit"]) {
+        const amount = Number(line[side] || 0);
+        if (currency === "USD") {
+          totals[side + "USD"] += amount;
+          if (Number.isFinite(rate) && rate > 0) totals[side + "CDF"] += amount * rate;
+          else totals.missingCdfRate++;
+        } else if (currency === "CDF" && Number.isFinite(rate) && rate > 0) {
+          totals[side + "CDF"] += amount;
+          totals[side + "USD"] += amount / rate;
+        }
+      }
+    }
+    return totals;
+  }, { debitUSD: 0, creditUSD: 0, debitCDF: 0, creditCDF: 0, missingCdfRate: 0 });
   const journalName = journalId => accountingData.journals.find(item => item.id === journalId)?.name || "—";
   const yearName = yearId => accountingData.fiscalYears.find(item => item.id === yearId)?.name || "—";
   let html = "";
@@ -488,8 +508,9 @@ function accountingPage() {
   html += "<p>Journaux : <b>" + accountingData.journals.length + "</b></p>";
   html += "<p>Exercices : <b>" + accountingData.fiscalYears.length + "</b></p>";
   html += "<p>Écritures récentes : <b>" + accountingData.entries.length + "</b></p>";
-  html += "<p>Total débit chargé : <b>" + money(totalDebit) + "</b></p><p>Total crédit chargé : <b>" + money(totalCredit) + "</b></p>";
-  html += "<small>Totaux calculés sur les 100 dernières écritures chargées.</small></section>";
+  html += "<p>Total débit : <b>" + moneyIn(convertedTotals.debitUSD, "USD") + "</b> · Total crédit : <b>" + moneyIn(convertedTotals.creditUSD, "USD") + "</b></p>";
+  html += "<p>Équivalent CDF — débit : <b>" + moneyIn(convertedTotals.debitCDF, "CDF") + "</b> · crédit : <b>" + moneyIn(convertedTotals.creditCDF, "CDF") + "</b></p>";
+  html += "<small>Totaux calculés sur les 100 dernières écritures chargées. Les anciennes écritures sans taux historique ne sont pas converties en CDF.</small></section>";
   html += "<section><h2>Plan comptable</h2>";
   html += accountingData.accounts.length ? accountingData.accounts.map(a => "<p><b>" + safe(a.account_number) + " — " + safe(a.account_name) + "</b><br><small>Classe " + a.account_class + " · " + (a.is_detail ? "Compte de détail" : "Compte collectif") + "</small></p>").join("") : "<p>Aucun compte actif enregistré. Le plan comptable devra être initialisé avant la saisie.</p>";
   html += "</section><section><h2>Journaux de l'unité</h2>";
@@ -504,7 +525,12 @@ function accountingPage() {
     const postingAction = e.status === "draft" && canManageUnit
       ? "<p><button type=\"button\" data-post-accounting-entry=\"" + safe(e.id) + "\">Valider l’écriture</button></p>"
       : "";
-    return "<div style=\"border-bottom:1px solid #ddd;padding:12px 0\"><b>" + safe(e.entry_number) + " — " + safe(e.description) + "</b><p>" + safe(e.entry_date) + " · " + safe(journalName(e.journal_id)) + " · Exercice : " + safe(yearName(e.fiscal_year_id)) + "</p><p>Statut : <b>" + safe(e.status) + "</b> · Débit : " + money(debit) + " · Crédit : " + money(credit) + "</p><small>" + lines.length + " ligne(s)</small>" + postingAction + "</div>";
+    const currency = e.currency || "USD";
+    const rate = Number(e.exchange_rate_cdf_per_usd);
+    const conversion = Number.isFinite(rate) && rate > 0
+      ? "<p>Taux enregistré : 1 USD = " + rate.toLocaleString("fr-FR") + " CDF</p><p>Équivalent : " + moneyIn(currency === "USD" ? debit * rate : debit / rate, currency === "USD" ? "CDF" : "USD") + " débit · " + moneyIn(currency === "USD" ? credit * rate : credit / rate, currency === "USD" ? "CDF" : "USD") + " crédit</p>"
+      : "<p><small>Taux historique non renseigné : conversion CDF indisponible.</small></p>";
+    return "<div style=\"border-bottom:1px solid #ddd;padding:12px 0\"><b>" + safe(e.entry_number) + " — " + safe(e.description) + "</b><p>" + safe(e.entry_date) + " · " + safe(journalName(e.journal_id)) + " · Exercice : " + safe(yearName(e.fiscal_year_id)) + "</p><p>Devise d’origine : <b>" + safe(currency) + "</b> · Statut : <b>" + safe(e.status) + "</b> · Débit : " + moneyIn(debit, currency) + " · Crédit : " + moneyIn(credit, currency) + "</p>" + conversion + "<small>" + lines.length + " ligne(s)</small>" + postingAction + "</div>";
   }).join("") : "<p>Aucune écriture comptable enregistrée.</p>";
   if (canManageChart) {
     html += "<section><h2>Créer un compte comptable</h2><form id=\"accounting-account-form\"><label>Numéro</label><input name=\"account_number\" required><label>Intitulé</label><input name=\"account_name\" required><label>Classe SYSCOHADA (1 à 9)</label><input name=\"account_class\" type=\"number\" min=\"1\" max=\"9\" step=\"1\" required><label><input name=\"is_detail\" type=\"checkbox\" checked> Compte de détail</label><button type=\"submit\">Créer le compte</button></form></section>";
@@ -515,13 +541,13 @@ function accountingPage() {
     const detailOptions = accountingData.accounts.filter(a => a.is_detail && a.is_active).map(a => "<option value=\"" + safe(a.id) + "\">" + safe(a.account_number) + " — " + safe(a.account_name) + "</option>").join("");
     const journalOptions = accountingData.journals.map(j => "<option value=\"" + safe(j.id) + "\">" + safe(j.code) + " — " + safe(j.name) + "</option>").join("");
     const yearOptions = accountingData.fiscalYears.filter(y => y.status === "open").map(y => "<option value=\"" + safe(y.id) + "\">" + safe(y.name) + " (" + safe(y.start_date) + " – " + safe(y.end_date) + ")</option>").join("");
-    html += "<section><h2>Préparer une écriture en brouillon</h2><form id=\"accounting-entry-form\"><label>Numéro de pièce</label><input name=\"entry_number\" required><label>Date</label><input name=\"entry_date\" type=\"date\" required><label>Journal</label><select name=\"journal_id\" required><option value=\"\">Choisir</option>" + journalOptions + "</select><label>Exercice ouvert</label><select name=\"fiscal_year_id\" required><option value=\"\">Choisir</option>" + yearOptions + "</select><label>Libellé</label><input name=\"description\" required>";
+    html += "<section><h2>Préparer une écriture en brouillon</h2><form id=\"accounting-entry-form\"><label>Numéro de pièce</label><input name=\"entry_number\" required><label>Date</label><input name=\"entry_date\" type=\"date\" required><label>Journal</label><select name=\"journal_id\" required><option value=\"\">Choisir</option>" + journalOptions + "</select><label>Exercice ouvert</label><select name=\"fiscal_year_id\" required><option value=\"\">Choisir</option>" + yearOptions + "</select><label>Libellé</label><input name=\"description\" required><label>Devise de l’écriture</label><select name=\"currency\" required><option value=\"USD\">USD — Dollar américain</option><option value=\"CDF\">CDF — Franc congolais</option></select><label>Taux de change (CDF pour 1 USD)</label><input name=\"exchange_rate_cdf_per_usd\" type=\"number\" min=\"0.000001\" step=\"0.000001\" required placeholder=\"Ex. 2800\"><small>Saisir le taux applicable à la date de l’opération, même pour une écriture en USD.</small>";
     html += "<h3>Ligne 1</h3><label>Compte</label><select name=\"account1\" required><option value=\"\">Choisir</option>" + detailOptions + "</select><label>Débit</label><input name=\"debit1\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><label>Crédit</label><input name=\"credit1\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required>";
-    html += "<h3>Ligne 2</h3><label>Compte</label><select name=\"account2\" required><option value=\"\">Choisir</option>" + detailOptions + "</select><label>Débit</label><input name=\"debit2\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><label>Crédit</label><input name=\"credit2\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><button type=\"submit\">Enregistrer en brouillon</button></form><p>La validation définitive reste désactivée jusqu’à installation du contrôle sécurisé.</p></section>";
+    html += "<h3>Ligne 2</h3><label>Compte</label><select name=\"account2\" required><option value=\"\">Choisir</option>" + detailOptions + "</select><label>Débit</label><input name=\"debit2\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><label>Crédit</label><input name=\"credit2\" type=\"number\" min=\"0\" step=\"0.01\" value=\"0\" required><button type=\"submit\">Enregistrer en brouillon</button></form><p>La validation définitive est contrôlée par la procédure sécurisée.</p></section>";
   } else {
     html += "<section><h2>Lecture seule</h2><p>Votre compte ne dispose pas des droits de gestion comptable pour cette unité.</p></section>";
   }
-  html += "<section><h2>Contrôle et sécurité</h2><p>Les écritures sont préparées en brouillon uniquement. Aucune validation définitive n’est proposée à ce stade.</p><p>Les écritures validées devront être protégées et corrigées par contre-passation.</p></section>";
+  html += "<section><h2>Contrôle et sécurité</h2><p>Les écritures sont enregistrées en brouillon. Leur validation définitive est réservée aux utilisateurs autorisés et passe par le contrôle sécurisé Supabase.</p><p>Les écritures validées sont verrouillées et doivent être corrigées par contre-passation.</p></section>";
   return html;
 }
 
@@ -776,12 +802,13 @@ app.addEventListener("submit", async event => {
   if (form.id === "accounting-entry-form") {
     if (!(["pdg","admin"].includes(remoteContext?.role) || ["unit_manager","accountant"].includes(accountingUnitRole))) {notify("Droit insuffisant.");return;}
     const entry_number=String(data.get("entry_number")).trim(), entry_date=String(data.get("entry_date")), journal_id=String(data.get("journal_id")), fiscal_year_id=String(data.get("fiscal_year_id")), description=String(data.get("description")).trim();
+    const currency=String(data.get("currency")), exchange_rate_cdf_per_usd=Number(data.get("exchange_rate_cdf_per_usd"));
     const year=accountingData.fiscalYears.find(y=>y.id===fiscal_year_id&&y.status==="open"), journal=accountingData.journals.find(j=>j.id===journal_id);
     const lines=[1,2].map(n=>({account_id:String(data.get("account"+n)),debit:Number(data.get("debit"+n)),credit:Number(data.get("credit"+n))}));
     const valid=lines.every(line=>{const a=accountingData.accounts.find(x=>x.id===line.account_id&&x.is_active&&x.is_detail);return a&&Number.isFinite(line.debit)&&Number.isFinite(line.credit)&&line.debit>=0&&line.credit>=0&&((line.debit>0&&line.credit===0)||(line.credit>0&&line.debit===0));});
     const debit=lines.reduce((n,x)=>n+x.debit,0), credit=lines.reduce((n,x)=>n+x.credit,0);
-    if(!entry_number||!entry_date||!description||!year||!journal||!valid||debit<=0||Math.abs(debit-credit)>0.000001||entry_date<year.start_date||entry_date>year.end_date){notify("Écriture refusée : vérifiez comptes, montants équilibrés, journal et dates.");return;}
-    const {data:created,error:entryError}=await supabase.from("accounting_entries").insert({organization_id:remoteContext.organizationId,business_unit_id:accountingUnitId,fiscal_year_id,journal_id,entry_number,entry_date,description,status:"draft"}).select("id").single();
+    if(!entry_number||!entry_date||!description||!["USD","CDF"].includes(currency)||!Number.isFinite(exchange_rate_cdf_per_usd)||exchange_rate_cdf_per_usd<=0||!year||!journal||!valid||debit<=0||Math.abs(debit-credit)>0.000001||entry_date<year.start_date||entry_date>year.end_date){notify("Écriture refusée : vérifiez devise, taux positif, comptes, montants équilibrés, journal et dates.");return;}
+    const {data:created,error:entryError}=await supabase.from("accounting_entries").insert({organization_id:remoteContext.organizationId,business_unit_id:accountingUnitId,fiscal_year_id,journal_id,entry_number,entry_date,description,currency,exchange_rate_cdf_per_usd,status:"draft"}).select("id").single();
     if(entryError){notify("Création du brouillon impossible : "+entryError.message);return;}
     const payload=lines.map((x,i)=>({entry_id:created.id,account_id:x.account_id,debit:x.debit,credit:x.credit,organization_id:remoteContext.organizationId,description:description+" (ligne "+(i+1)+")"}));
     const {error:lineError}=await supabase.from("accounting_entry_lines").insert(payload);
