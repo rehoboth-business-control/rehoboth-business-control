@@ -1,5 +1,5 @@
 
-const CACHE_NAME = "rehoboth-business-control-v1";
+const CACHE_NAME = "rehoboth-business-control-v2";
 
 const FILES_TO_CACHE = [
   "./",
