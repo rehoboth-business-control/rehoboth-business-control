@@ -1,9 +1,11 @@
 
 const DB_KEY = "rehoboth_business_control_v1";
 
+export const SUPPORTED_CURRENCIES = ["USD", "CDF", "UGX", "KES", "RWF"];
+
 export function freshState() {
   return {
-    version: 1,
+    version: 2,
     siteName: "Site principal",
     products: [],
     sales: [],
@@ -12,9 +14,63 @@ export function freshState() {
     settings: {
       currency: "USD",
       language: "fr",
-      company: "REHOBOTH GROUP"
+      company: "REHOBOTH GROUP",
+      referenceCurrency: "CDF",
+      exchangeRates: {
+        USD: 2800,
+        CDF: 1,
+        UGX: 0.75,
+        KES: 21,
+        RWF: 2.1
+      }
     },
     lastUpdated: new Date().toISOString()
+  };
+}
+
+function normalizeRecord(record, type) {
+  if (!record || typeof record !== "object") return record;
+
+  // Les anciennes opérations sont conservées en USD.
+  return {
+    ...record,
+    currency: SUPPORTED_CURRENCIES.includes(record.currency)
+      ? record.currency
+      : "USD",
+    exchangeRateCdfPerUnit:
+      Number(record.exchangeRateCdfPerUnit) > 0
+        ? Number(record.exchangeRateCdfPerUnit)
+        : null,
+    currencyHistory:
+      record.currencyHistory || (type === "sale" ? "legacy" : undefined)
+  };
+}
+
+function normalizeState(data) {
+  const defaults = freshState();
+
+  return {
+    ...defaults,
+    ...data,
+    version: 2,
+    settings: {
+      ...defaults.settings,
+      ...(data.settings || {}),
+      referenceCurrency: "CDF",
+      exchangeRates: {
+        ...defaults.settings.exchangeRates,
+        ...(data.settings?.exchangeRates || {}),
+        CDF: 1
+      }
+    },
+    products: Array.isArray(data.products)
+      ? data.products.map(p => normalizeRecord(p, "product"))
+      : [],
+    sales: Array.isArray(data.sales)
+      ? data.sales.map(s => normalizeRecord(s, "sale"))
+      : [],
+    users: Array.isArray(data.users) ? data.users : [],
+    sites: Array.isArray(data.sites) ? data.sites : []
   };
 }
 
@@ -28,25 +84,7 @@ export function loadData() {
       return initial;
     }
 
-    const data = JSON.parse(saved);
-    const defaults = freshState();
-
-    return {
-      ...defaults,
-      ...data,
-      settings: {
-        ...defaults.settings,
-        ...(data.settings || {})
-      },
-      products: Array.isArray(data.products)
-        ? data.products : [],
-      sales: Array.isArray(data.sales)
-        ? data.sales : [],
-      users: Array.isArray(data.users)
-        ? data.users : [],
-      sites: Array.isArray(data.sites)
-        ? data.sites : []
-    };
+    return normalizeState(JSON.parse(saved));
   } catch (error) {
     console.error("Erreur de lecture:", error);
     throw new Error(
@@ -109,21 +147,7 @@ export function importData(file) {
           throw new Error("Structure de sauvegarde invalide.");
         }
 
-        const defaults = freshState();
-
-        const restored = {
-          ...defaults,
-          ...data,
-          settings: {
-            ...defaults.settings,
-            ...(data.settings || {})
-          },
-          products: data.products,
-          sales: data.sales,
-          users: Array.isArray(data.users) ? data.users : [],
-          sites: Array.isArray(data.sites) ? data.sites : []
-        };
-
+        const restored = normalizeState(data);
         saveData(restored);
         resolve(restored);
       } catch (error) {
