@@ -501,7 +501,10 @@ function accountingPage() {
     const lines = e.accounting_entry_lines || [];
     const debit = lines.reduce((n, line) => n + Number(line.debit || 0), 0);
     const credit = lines.reduce((n, line) => n + Number(line.credit || 0), 0);
-    return "<div style=\"border-bottom:1px solid #ddd;padding:12px 0\"><b>" + safe(e.entry_number) + " — " + safe(e.description) + "</b><p>" + safe(e.entry_date) + " · " + safe(journalName(e.journal_id)) + " · Exercice : " + safe(yearName(e.fiscal_year_id)) + "</p><p>Statut : <b>" + safe(e.status) + "</b> · Débit : " + money(debit) + " · Crédit : " + money(credit) + "</p><small>" + lines.length + " ligne(s)</small></div>";
+    const postingAction = e.status === "draft" && canManageUnit
+      ? "<p><button type=\"button\" data-post-accounting-entry=\"" + safe(e.id) + "\">Valider l’écriture</button></p>"
+      : "";
+    return "<div style=\"border-bottom:1px solid #ddd;padding:12px 0\"><b>" + safe(e.entry_number) + " — " + safe(e.description) + "</b><p>" + safe(e.entry_date) + " · " + safe(journalName(e.journal_id)) + " · Exercice : " + safe(yearName(e.fiscal_year_id)) + "</p><p>Statut : <b>" + safe(e.status) + "</b> · Débit : " + money(debit) + " · Crédit : " + money(credit) + "</p><small>" + lines.length + " ligne(s)</small>" + postingAction + "</div>";
   }).join("") : "<p>Aucune écriture comptable enregistrée.</p>";
   if (canManageChart) {
     html += "<section><h2>Créer un compte comptable</h2><form id=\"accounting-account-form\"><label>Numéro</label><input name=\"account_number\" required><label>Intitulé</label><input name=\"account_name\" required><label>Classe SYSCOHADA (1 à 9)</label><input name=\"account_class\" type=\"number\" min=\"1\" max=\"9\" step=\"1\" required><label><input name=\"is_detail\" type=\"checkbox\" checked> Compte de détail</label><button type=\"submit\">Créer le compte</button></form></section>";
@@ -583,6 +586,34 @@ app.addEventListener("click", event => {
   if (pageButton) {
     activePage = pageButton.dataset.page;
     render();
+    return;
+  }
+
+  const postingButton = event.target.closest("[data-post-accounting-entry]");
+  if (postingButton) {
+    const entryId = postingButton.dataset.postAccountingEntry;
+    if (!supabase || !authSession) {
+      notify("Connexion Supabase obligatoire pour valider une écriture.");
+      return;
+    }
+    if (!confirm("Confirmer la validation définitive de cette écriture ? Elle ne pourra plus être modifiée directement.")) return;
+    postingButton.disabled = true;
+    (async () => {
+      const { error } = await supabase.rpc("post_accounting_entry", {
+        p_entry_id: entryId
+      });
+      if (error) {
+        notify("Validation refusée : " + error.message);
+        postingButton.disabled = false;
+        return;
+      }
+      await loadAccountingData();
+      render();
+      notify("Écriture validée avec succès. Elle est désormais verrouillée.");
+    })().catch(error => {
+      notify("Erreur pendant la validation : " + error.message);
+      postingButton.disabled = false;
+    });
     return;
   }
 
