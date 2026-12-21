@@ -177,17 +177,19 @@ async function loadRemoteContext() {
       throw new Error("Aucun site actif trouvé.");
     }
 
+    // ARTICLES : récupération de la devise de chaque article.
     const { data: products, error: productsError } = await supabase
       .from("products")
-      .select("id, name, purchase_price, selling_price, site_stock(quantity, site_id)")
+      .select("id, name, purchase_price, selling_price, currency, site_stock(quantity, site_id)")
       .eq("organization_id", membership.organization_id)
       .eq("active", true);
 
     if (productsError) throw productsError;
 
+    // VENTES : récupération de la devise et du taux historique.
     const { data: sales, error: salesError } = await supabase
       .from("sales")
-      .select("id, reference, total_amount, status, created_at, sale_items(product_id, quantity, unit_price, purchase_price, subtotal)")
+      .select("id, reference, total_amount, status, created_at, currency, exchange_rate_cdf_per_unit, sale_items(product_id, quantity, unit_price, purchase_price, subtotal)")
       .eq("site_id", selectedSite.id)
       .order("created_at", { ascending: false })
       .limit(100);
