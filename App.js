@@ -12,11 +12,11 @@ const SUPABASE_KEY = "sb_publishable_iVWPQiYi187MqC931drdGA_744CkoOW";
 
 let supabase = null;
 let authSession = null;
-
 let state = loadData();
 let activePage = "dashboard";
 let remoteContext = null;
 let remoteStatus = "Connexion distante en attente.";
+let saleInProgress = false;
 
 const app = document.getElementById("app");
 
@@ -53,6 +53,7 @@ try {
   });
 } catch (error) {
   console.warn("Connexion distante indisponible.", error);
+  remoteStatus = "Connexion distante indisponible.";
 }
 
 function id() {
@@ -81,7 +82,6 @@ function currentCurrency() {
 
 function getRate(currency) {
   if (currency === "CDF") return 1;
-
   return Number(state.settings.exchangeRates?.[currency]) || 0;
 }
 
@@ -139,10 +139,11 @@ async function loadRemoteContext() {
   if (!supabase || !authSession?.user?.id) {
     remoteContext = null;
     remoteStatus = "Mode local : connexion distante indisponible.";
+    render();
     return;
   }
 
-  remoteStatus = "Vérification de REHOBOTH GROUP...";
+  remoteStatus = "Synchronisation en cours...";
   render();
 
   try {
@@ -177,24 +178,81 @@ async function loadRemoteContext() {
       throw new Error("Aucun site actif trouvé.");
     }
 
-    // ARTICLES : récupération de la devise de chaque article.
     const { data: products, error: productsError } = await supabase
       .from("products")
-      .select("id, name, purchase_price, selling_price, currency, site_stock(quantity, site_id)")
+      .select(
+        "id, name, purchase_price, selling_price, currency, site_stock(quantity, site_id)"
+      )
       .eq("organization_id", membership.organization_id)
       .eq("active", true);
 
     if (productsError) throw productsError;
 
-    // VENTES : récupération de la devise et du taux historique.
     const { data: sales, error: salesError } = await supabase
       .from("sales")
-      .select("id, reference, total_amount, status, created_at, currency, exchange_rate_cdf_per_unit, sale_items(product_id, quantity, unit_price, purchase_price, subtotal)")
+      .select(
+        "id, reference, total_amount, status, created_at, currency, exchange_rate_cdf_per_unit, sale_items(product_id, quantity, unit_price, purchase_price, subtotal)"
+      )
       .eq("site_id", selectedSite.id)
       .order("created_at", { ascending: false })
       .limit(100);
 
     if (salesError) throw salesError;
+
+    const remoteProducts = (products || []).map(product => {
+      const siteStock = (product.site_stock || []).find(
+        stock => stock.site_id === selectedSite.id
+      );
+
+      return {
+        id: product.id,
+        name: product.name,
+        purchasePrice: Number(product.purchase_price || 0),
+        salePrice: Number(product.selling_price || 0),
+        currency: product.currency || "USD",
+        stock: Number(siteStock?.quantity || 0),
+        minStock: 5,
+        remote: true
+      };
+    });
+
+    const productNames = new Map(
+      remoteProducts.map(product => [product.id, product.name])
+    );
+
+    const remoteSales = (sales || [])
+      .filter(sale => sale.status === "completed")
+      .flatMap(sale =>
+        (sale.sale_items || []).map((item, index) => ({
+          id: sale.id + "-" + index,
+          remoteSaleId: sale.id,
+          reference: sale.reference,
+          productId: item.product_id,
+          productName: productNames.get(item.product_id) || "Article",
+          quantity: Number(item.quantity || 0),
+          unitPrice: Number(item.unit_price || 0),
+          purchasePrice: Number(item.purchase_price || 0),
+          total: Number(item.subtotal || 0),
+          currency: sale.currency || "USD",
+          exchangeRateCdfPerUnit:
+            Number(sale.exchange_rate_cdf_per_unit) || null,
+          date: sale.created_at,
+          site: selectedSite.name,
+          remote: true
+        }))
+      );
+
+    const localProducts = state.products.filter(
+      product => !product.remote
+    );
+
+    const localSales = state.sales.filter(
+      sale => !sale.remote
+    );
+
+    state.products = [...remoteProducts, ...localProducts];
+    state.sales = [...remoteSales, ...localSales];
+    state.siteName = selectedSite.name;
 
     remoteContext = {
       organizationId: membership.organization_id,
@@ -206,10 +264,13 @@ async function loadRemoteContext() {
       sales: sales || []
     };
 
-    remoteStatus = "Connecté à Supabase — " + selectedSite.name;
+    persist();
+    remoteStatus = "Connecté et synchronisé à Supabase — " +
+      selectedSite.name;
+
   } catch (error) {
     remoteContext = null;
-    remoteStatus = "Synchronisation non activée : " + error.message;
+    remoteStatus = "Erreur de synchronisation : " + error.message;
     console.error(error);
   }
 
@@ -259,11 +320,11 @@ function header() {
 
 function dashboard() {
   const stock = state.products.reduce(
-    (sum, p) => sum + Number(p.stock || 0), 0
+    (sum, product) => sum + Number(product.stock || 0), 0
   );
 
   const lowStock = state.products.filter(
-    p => Number(p.stock) <= Number(p.minStock)
+    product => Number(product.stock) <= Number(product.minStock)
   );
 
   const revenueByCurrency = {};
@@ -307,9 +368,9 @@ function dashboard() {
     <section>
       <h2>Alertes de stock</h2>
       ${lowStock.length
-        ? lowStock.map(p => `
+        ? lowStock.map(product => `
           <p style="color:#c0392b">
-            ⚠ ${safe(p.name)} : ${p.stock} restant(s)
+            ⚠ ${safe(product.name)} : ${product.stock} restant(s)
           </p>
         `).join("")
         : "<p>Aucune alerte de stock.</p>"
@@ -318,11 +379,11 @@ function dashboard() {
 
     <section>
       <h2>Dernières ventes</h2>
-      ${state.sales.slice(-5).reverse().map(s => `
+      ${state.sales.slice(0, 5).map(sale => `
         <p>
-          ${safe(s.productName)} —
-          ${s.quantity} unité(s) —
-          ${money(s.total, s.currency || "USD")}
+          ${safe(sale.productName)} —
+          ${sale.quantity} unité(s) —
+          ${money(sale.total, sale.currency || "USD")}
         </p>
       `).join("") || "<p>Aucune vente enregistrée.</p>"}
     </section>
@@ -333,6 +394,8 @@ function productsPage() {
   return `
     <section>
       <h2>Enregistrer un article</h2>
+
+      <p>Les nouveaux articles créés ici restent locaux. Leur création dans Supabase sera intégrée dans une prochaine étape.</p>
 
       <form id="product-form">
         <label>Nom de l'article</label>
@@ -366,19 +429,23 @@ function productsPage() {
     <section>
       <h2>Inventaire des articles</h2>
 
-      ${state.products.map(p => {
-        const currency = p.currency || "USD";
+      ${state.products.map(product => {
+        const currency = product.currency || "USD";
         return `
           <div style="border-bottom:1px solid #ddd;padding:12px 0">
-            <b>${safe(p.name)}</b>
-            <p>Stock : ${p.stock}</p>
+            <b>${safe(product.name)}</b>
+            <p>Stock : ${product.stock}</p>
             <p>Devise : ${currency}</p>
-            <p>Prix d'achat : ${money(p.purchasePrice, currency)}</p>
-            <p>Prix de vente : ${money(p.salePrice, currency)}</p>
+            <p>Prix d'achat : ${money(product.purchasePrice, currency)}</p>
+            <p>Prix de vente : ${money(product.salePrice, currency)}</p>
             <p>Marge unitaire :
-              ${money(p.salePrice - p.purchasePrice, currency)}
+              ${money(product.salePrice - product.purchasePrice, currency)}
             </p>
-            <button data-delete-product="${safe(p.id)}"
+            ${product.remote
+              ? "<small>Article synchronisé avec Supabase</small>"
+              : "<small>Article local non synchronisé</small>"
+            }
+            <button data-delete-product="${safe(product.id)}"
               style="background:#c0392b">
               Supprimer
             </button>
@@ -390,18 +457,27 @@ function productsPage() {
 }
 
 function salesPage() {
+  const remoteProducts = state.products.filter(
+    product => product.remote && Number(product.stock) > 0
+  );
+
   return `
     <section>
       <h2>Enregistrer une vente</h2>
 
+      ${!remoteContext
+        ? "<p>Connectez-vous à Supabase pour enregistrer une vente.</p>"
+        : ""
+      }
+
       <form id="sale-form">
-        <label>Choisir un article</label>
+        <label>Choisir un article synchronisé</label>
         <select name="productId" required>
           <option value="">Sélectionner un article</option>
-          ${state.products.map(p => `
-            <option value="${safe(p.id)}" ${p.stock <= 0 ? "disabled" : ""}>
-              ${safe(p.name)} — ${p.stock} en stock —
-              ${money(p.salePrice, p.currency || "USD")}
+          ${remoteProducts.map(product => `
+            <option value="${safe(product.id)}">
+              ${safe(product.name)} — ${product.stock} en stock —
+              ${money(product.salePrice, product.currency || "USD")}
             </option>
           `).join("")}
         </select>
@@ -410,21 +486,26 @@ function salesPage() {
         <input name="quantity" type="number" min="1"
           step="1" required>
 
-        <button type="submit">Confirmer la vente</button>
+        <button type="submit" ${saleInProgress ? "disabled" : ""}>
+          Confirmer la vente
+        </button>
       </form>
     </section>
 
     <section>
       <h2>Historique des ventes</h2>
-      ${state.sales.slice().reverse().map(s => {
-        const currency = s.currency || "USD";
+      ${state.sales.slice().sort(
+        (a, b) => new Date(b.date) - new Date(a.date)
+      ).map(sale => {
+        const currency = sale.currency || "USD";
         return `
           <div style="border-bottom:1px solid #ddd;padding:12px 0">
-            <b>${safe(s.productName)}</b>
-            <p>Quantité : ${s.quantity}</p>
-            <p>Total : ${money(s.total, currency)}</p>
+            <b>${safe(sale.productName)}</b>
+            <p>Référence : ${safe(sale.reference || "")}</p>
+            <p>Quantité : ${sale.quantity}</p>
+            <p>Total : ${money(sale.total, currency)}</p>
             <p>Devise : ${currency}</p>
-            <small>${safe(s.date)}</small>
+            <small>${safe(sale.date)}</small>
           </div>
         `;
       }).join("") || "<p>Aucune vente enregistrée.</p>"}
@@ -495,10 +576,10 @@ function reportsPage() {
 
     <section>
       <h2>État du stock</h2>
-      ${state.products.map(p => `
+      ${state.products.map(product => `
         <p>
-          ${safe(p.name)} : ${p.stock} unité(s) —
-          ${money(p.salePrice, p.currency || "USD")}
+          ${safe(product.name)} : ${product.stock} unité(s) —
+          ${money(product.salePrice, product.currency || "USD")}
         </p>
       `).join("") || "<p>Aucun stock disponible.</p>"}
     </section>
@@ -531,7 +612,7 @@ function settingsPage() {
       </p>
 
       <form id="rates-form">
-        ${SUPPORTED_CURRENCIES.filter(c => c !== "CDF").map(currency => `
+        ${SUPPORTED_CURRENCIES.filter(currency => currency !== "CDF").map(currency => `
           <label>1 ${currency} = combien de CDF ?</label>
           <input
             name="rate_${currency}"
@@ -636,17 +717,25 @@ app.addEventListener("click", event => {
 
   if (deleteButton) {
     const productId = deleteButton.dataset.deleteProduct;
+    const product = state.products.find(p => p.id === productId);
 
-    if (state.sales.some(s => s.productId === productId)) {
+    if (product?.remote) {
+      notify("Un article Supabase ne peut pas être supprimé ici.");
+      return;
+    }
+
+    if (state.sales.some(sale => sale.productId === productId)) {
       notify("Impossible : cet article possède un historique de ventes.");
       return;
     }
 
-    if (confirm("Supprimer définitivement cet article ?")) {
-      state.products = state.products.filter(p => p.id !== productId);
+    if (confirm("Supprimer définitivement cet article local ?")) {
+      state.products = state.products.filter(
+        product => product.id !== productId
+      );
       persist();
       render();
-      notify("Article supprimé.");
+      notify("Article local supprimé.");
     }
     return;
   }
@@ -721,9 +810,7 @@ app.addEventListener("submit", async event => {
       return;
     }
 
-    const rate = getRate(currency);
-
-    if (rate <= 0) {
+    if (currency !== "CDF" && getRate(currency) <= 0) {
       notify("Configurez d'abord le taux de cette devise.");
       return;
     }
@@ -736,20 +823,30 @@ app.addEventListener("submit", async event => {
       currency,
       stock,
       minStock,
-      createdAt: new Date().toISOString()
+      createdAt: new Date().toISOString(),
+      remote: false
     });
 
     persist();
     render();
-    notify("Article enregistré avec succès.");
+    notify("Article enregistré localement.");
     return;
   }
 
   if (form.id === "sale-form") {
-    const productId = data.get("productId");
+    if (saleInProgress) return;
+
+    if (!supabase || !authSession || !remoteContext) {
+      notify("Connexion à Supabase nécessaire pour vendre.");
+      return;
+    }
+
+    const productId = String(data.get("productId") || "");
     const quantity = Number(data.get("quantity"));
 
-    const product = state.products.find(p => p.id === productId);
+    const product = state.products.find(
+      item => item.id === productId && item.remote
+    );
 
     if (
       !product ||
@@ -764,6 +861,11 @@ app.addEventListener("submit", async event => {
     const currency = product.currency || "USD";
     const rate = getRate(currency);
 
+    if (!SUPPORTED_CURRENCIES.includes(currency)) {
+      notify("Devise de l'article non prise en charge.");
+      return;
+    }
+
     if (rate <= 0) {
       notify("Taux de change manquant pour " + currency + ".");
       return;
@@ -771,25 +873,53 @@ app.addEventListener("submit", async event => {
 
     const total = Number(product.salePrice) * quantity;
 
-    state.sales.push({
-      id: id(),
-      productId: product.id,
-      productName: product.name,
-      quantity,
-      unitPrice: product.salePrice,
-      purchasePrice: product.purchasePrice,
-      total,
-      currency,
-      exchangeRateCdfPerUnit: rate,
-      date: new Date().toISOString(),
-      site: state.siteName
-    });
+    if (!Number.isFinite(total) || total < 0) {
+      notify("Montant de vente invalide.");
+      return;
+    }
 
-    product.stock -= quantity;
+    const reference = "RB-" +
+      Date.now().toString(36).toUpperCase() + "-" +
+      Math.random().toString(36).slice(2, 7).toUpperCase();
 
-    persist();
+    saleInProgress = true;
     render();
-    notify("Vente enregistrée avec succès.");
+
+    try {
+      const { data: saleId, error } = await supabase.rpc(
+        "register_sale_v2",
+        {
+          p_site_id: remoteContext.siteId,
+          p_reference: reference,
+          p_items: [{
+            product_id: product.id,
+            quantity,
+            unit_price: Number(product.salePrice)
+          }],
+          p_currency: currency,
+          p_exchange_rate: rate,
+          p_notes: "Vente enregistrée depuis REHOBOTH BUSINESS CONTROL"
+        }
+      );
+
+      if (error) throw error;
+
+      if (!saleId) {
+        throw new Error("Supabase n'a pas retourné l'identifiant de vente.");
+      }
+
+      await loadRemoteContext();
+
+      notify("Vente enregistrée et stock synchronisé. Référence : " + reference);
+
+    } catch (error) {
+      console.error("Erreur enregistrement vente :", error);
+      notify("Vente non confirmée : " + error.message);
+    } finally {
+      saleInProgress = false;
+      render();
+    }
+
     return;
   }
 
@@ -802,10 +932,19 @@ app.addEventListener("submit", async event => {
       return;
     }
 
+    if (
+      remoteContext &&
+      !remoteContext.sites.some(site => site.name === siteName)
+    ) {
+      notify("Ce site n'est pas encore disponible dans Supabase.");
+      return;
+    }
+
     state.siteName = siteName;
     state.settings.currency = currency;
 
     persist();
+    await loadRemoteContext();
     render();
     notify("Paramètres enregistrés.");
     return;
