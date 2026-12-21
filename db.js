@@ -1,7 +1,13 @@
 
 const DB_KEY = "rehoboth_business_control_v1";
 
-export const SUPPORTED_CURRENCIES = ["USD", "CDF", "UGX", "KES", "RWF"];
+export const SUPPORTED_CURRENCIES = [
+  "USD",
+  "CDF",
+  "UGX",
+  "KES",
+  "RWF"
+];
 
 export function freshState() {
   return {
@@ -29,20 +35,24 @@ export function freshState() {
 }
 
 function normalizeRecord(record, type) {
-  if (!record || typeof record !== "object") return record;
+  if (!record || typeof record !== "object") {
+    return record;
+  }
 
-  // Les anciennes opérations sont conservées en USD.
   return {
     ...record,
     currency: SUPPORTED_CURRENCIES.includes(record.currency)
       ? record.currency
       : "USD",
+
     exchangeRateCdfPerUnit:
       Number(record.exchangeRateCdfPerUnit) > 0
         ? Number(record.exchangeRateCdfPerUnit)
         : null,
+
     currencyHistory:
-      record.currencyHistory || (type === "sale" ? "legacy" : undefined)
+      record.currencyHistory ||
+      (type === "sale" ? "legacy" : undefined)
   };
 }
 
@@ -53,24 +63,34 @@ function normalizeState(data) {
     ...defaults,
     ...data,
     version: 2,
+
     settings: {
       ...defaults.settings,
       ...(data.settings || {}),
       referenceCurrency: "CDF",
+
       exchangeRates: {
         ...defaults.settings.exchangeRates,
         ...(data.settings?.exchangeRates || {}),
         CDF: 1
       }
     },
+
     products: Array.isArray(data.products)
       ? data.products.map(p => normalizeRecord(p, "product"))
       : [],
+
     sales: Array.isArray(data.sales)
       ? data.sales.map(s => normalizeRecord(s, "sale"))
       : [],
-    users: Array.isArray(data.users) ? data.users : [],
-    sites: Array.isArray(data.sites) ? data.sites : []
+
+    users: Array.isArray(data.users)
+      ? data.users
+      : [],
+
+    sites: Array.isArray(data.sites)
+      ? data.sites
+      : []
   };
 }
 
@@ -85,8 +105,10 @@ export function loadData() {
     }
 
     return normalizeState(JSON.parse(saved));
+
   } catch (error) {
     console.error("Erreur de lecture:", error);
+
     throw new Error(
       "Impossible de lire les données. Vérifiez le stockage local."
     );
@@ -96,10 +118,17 @@ export function loadData() {
 export function saveData(data) {
   try {
     data.lastUpdated = new Date().toISOString();
-    localStorage.setItem(DB_KEY, JSON.stringify(data));
+
+    localStorage.setItem(
+      DB_KEY,
+      JSON.stringify(data)
+    );
+
     return true;
+
   } catch (error) {
     console.error("Erreur de sauvegarde:", error);
+
     throw new Error(
       "Sauvegarde impossible. Vérifiez l'espace disponible."
     );
@@ -144,19 +173,25 @@ export function importData(file) {
           !Array.isArray(data.products) ||
           !Array.isArray(data.sales)
         ) {
-          throw new Error("Structure de sauvegarde invalide.");
+          throw new Error(
+            "Structure de sauvegarde invalide."
+          );
         }
 
         const restored = normalizeState(data);
+
         saveData(restored);
         resolve(restored);
+
       } catch (error) {
         reject(error);
       }
     };
 
     reader.onerror = () => {
-      reject(new Error("Lecture du fichier impossible."));
+      reject(
+        new Error("Lecture du fichier impossible.")
+      );
     };
 
     reader.readAsText(file);
