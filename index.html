@@ -6,15 +6,15 @@
   <meta name="theme-color" content="#101b35">
   <meta name="description" content="Gestion commerciale REHOBOTH GROUP">
   <title>REHOBOTH BUSINESS CONTROL</title>
-  <link rel="manifest" href="./manifest.json?v=20261223-10">
-  <link rel="icon" type="image/svg+xml" href="./rehoboth-logo.svg?v=20261223-10">
-  <link rel="apple-touch-icon" href="./rehoboth-logo.svg?v=20261223-10">
-  <link rel="stylesheet" href="./style.css?v=20261223-10">
+  <link rel="manifest" href="./manifest.json?v=20261223-11">
+  <link rel="icon" type="image/svg+xml" href="./rehoboth-logo.svg?v=20261223-11">
+  <link rel="apple-touch-icon" href="./rehoboth-logo.svg?v=20261223-11">
+  <link rel="stylesheet" href="./style.css?v=20261223-11">
 </head>
 <body>
   <div id="app">
     <header>
-      <img class="launch-logo" src="./rehoboth-logo.svg?v=20261223-10" alt="Logo REHOBOTH GROUP">
+      <img class="launch-logo" src="./rehoboth-logo.svg?v=20261223-11" alt="Logo REHOBOTH GROUP">
       <h1>REHOBOTH GROUP</h1>
       <p>BUSINESS CONTROL</p>
       <p class="launch-values">DISCIPLINE • VISION • INTÉGRITÉ</p>
@@ -37,7 +37,7 @@
       window.addEventListener("load", async () => {
         try {
           const registration = await navigator.serviceWorker.register(
-            "./service-worker.js?v=20261223-10",
+            "./service-worker.js?v=20261223-11",
             { updateViaCache: "none" }
           );
           await registration.update();
@@ -60,6 +60,6 @@
       if (status) status.textContent = "Erreur de chargement : " + (event.message || "module indisponible");
     });
   </script>
-  <script type="module" src="./App.js?v=20261223-10" onerror="document.getElementById('app-status').textContent='Impossible de charger App.js. Vérifiez la publication GitHub Pages.'"></script>
+  <script type="module" src="./App.js?v=20261223-11" onerror="document.getElementById('app-status').textContent='Impossible de charger App.js. Vérifiez la publication GitHub Pages.'"></script>
 </body>
 </html>
