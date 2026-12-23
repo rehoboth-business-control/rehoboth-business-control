@@ -115,3 +115,7 @@ footer {
     padding: 16px;
   }
 }
+
+
+.brand-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.brand-mark{width:64px;height:64px;border-radius:50%;border:2px solid var(--gold);object-fit:cover;flex:0 0 auto}nav button{white-space:nowrap;flex:0 0 auto}nav{overflow-x:auto;align-items:center} .error-text{color:var(--danger)}.record-row{padding:12px 0;border-bottom:1px solid var(--border)}
+@media(max-width:600px){.brand-mark{width:54px;height:54px}.brand-heading h1{font-size:18px}}
