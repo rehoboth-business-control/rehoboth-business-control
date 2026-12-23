@@ -1,4 +1,4 @@
-const CACHE_NAME = "rehoboth-business-control-v9";
+const CACHE_NAME = "rehoboth-business-control-v10";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -7,7 +7,9 @@ const APP_SHELL = [
   "./App.js",
   "./manifest.json",
   "./rehoboth-logo.svg",
-  "./rehoboth-logo.svg"
+  "./rehoboth-logo.svg?v=20261223-8",
+  "./rehoboth-logo.svg",
+  "./rehoboth-logo.svg?v=20261223-8"
 ];
 
 self.addEventListener("install", event => {
