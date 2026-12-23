@@ -20,7 +20,7 @@ let saleInProgress = false;
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.5";
+const APP_VERSION = "2026.12.23.6";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -394,7 +394,7 @@ function businessUnitOptions(selected) {
 function header() {
   return `
     <header>
-      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-3" alt="REHOBOTH GROUP"></div>
+      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-6" alt="REHOBOTH GROUP"></div>
       <small>${safe(state.siteName)}</small>
       <p style="font-size:12px;color:#d5a642">
         ${safe(remoteStatus)}
@@ -444,9 +444,19 @@ function dashboard() {
   });
 
   return `
+    <section class="welcome-panel">
+      <div class="welcome-brand">REHOBOTH GROUP</div>
+      <p class="welcome-kicker">BUSINESS CONTROL</p>
+      <h2>Bienvenue dans votre espace de gestion et de pilotage.</h2>
+      <p class="welcome-vision">Notre vision : transformer les ressources locales en solutions mondiales et bâtir un groupe africain durable, innovant et intégré.</p>
+      <div class="welcome-values">
+        <span>DISCIPLINE</span><span>VISION</span><span>INTÉGRITÉ</span>
+      </div>
+      <p class="welcome-note">Ensemble, organisons aujourd’hui les performances et les ambitions de demain.</p>
+    </section>
+
     <section>
       <h2>Tableau de bord</h2>
-      <p>Bienvenue dans votre espace de gestion commerciale.</p>
       <p><b>Site :</b> ${safe(state.siteName)}</p>
       <p><b>Devise de référence :</b> CDF</p>
       <p><b>État du serveur :</b> ${safe(remoteStatus)}</p>
