@@ -19,7 +19,7 @@ let remoteStatus = "Connexion distante en attente.";
 let saleInProgress = false;
 let selectedBusinessUnitId = "";
 
-const APP_VERSION = "2026.12.23.2";
+const APP_VERSION = "2026.12.23.4";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
