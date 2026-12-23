@@ -17,10 +17,13 @@ let activePage = "dashboard";
 let remoteContext = null;
 let remoteStatus = "Connexion distante en attente.";
 let saleInProgress = false;
+let consolidatedSales = [];
+const reportDateNow = new Date();
+let reportDateFilter = reportDateNow.getFullYear() + '-' + String(reportDateNow.getMonth()+1).padStart(2,'0') + '-' + String(reportDateNow.getDate()).padStart(2,'0');
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.11";
+const APP_VERSION = "2026.12.23.12";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -269,6 +272,21 @@ async function loadRemoteContext() {
 
     if (salesError) throw salesError;
 
+    const { data: allSiteSales, error: allSiteSalesError } = await supabase
+      .from("sales")
+      .select("id, reference, status, created_at, currency, exchange_rate_cdf_per_unit, business_unit_id, site_id, sale_items(product_id, quantity, unit_price, purchase_price, subtotal)")
+      .in("site_id", (sites || []).map(site => site.id))
+      .eq("status", "completed")
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (allSiteSalesError) throw allSiteSalesError;
+
+    const { data: reportUnits, error: reportUnitsError } = await supabase
+      .from("business_units")
+      .select("id, name")
+      .eq("organization_id", membership.organization_id);
+    if (reportUnitsError) throw reportUnitsError;
+
     // Chargement des modules Stock, Trésorerie et Réquisitions.
     // Les politiques RLS Supabase restent la frontière d'accès aux données.
     const moduleTables = [
@@ -318,7 +336,28 @@ async function loadRemoteContext() {
     );
 
     const unitNames = new Map(
-      businessUnits.map(unit => [unit.id, unit.name])
+      (reportUnits || []).map(unit => [unit.id, unit.name])
+    );
+    const siteNames = new Map((sites || []).map(site => [site.id, site.name]));
+    consolidatedSales = (allSiteSales || []).flatMap(sale =>
+      (sale.sale_items || []).map((item, index) => ({
+        id: sale.id + "-" + index,
+        remoteSaleId: sale.id,
+        reference: sale.reference,
+        productId: item.product_id,
+        productName: productNames.get(item.product_id) || "Article",
+        quantity: Number(item.quantity || 0),
+        unitPrice: Number(item.unit_price || 0),
+        purchasePrice: Number(item.purchase_price || 0),
+        total: Number(item.subtotal || 0),
+        currency: sale.currency || "USD",
+        exchangeRateCdfPerUnit: Number(sale.exchange_rate_cdf_per_unit) || null,
+        businessUnitId: sale.business_unit_id,
+        businessUnitName: unitNames.get(sale.business_unit_id) || "Filiale",
+        site: siteNames.get(sale.site_id) || "Site",
+        date: sale.created_at,
+        remote: true
+      }))
     );
 
     const remoteSales = (sales || [])
@@ -736,19 +775,20 @@ function salesPage() {
 }
 
 function reportsPage() {
+  const reportRows = consolidatedSales.length ? consolidatedSales : state.sales;
   const totals = {};
   const salesByUnit = {};
   let consolidatedCDF = 0;
   let estimatedConversions = 0;
   let totalProfitCDF = 0;
-  const dailyRows = state.sales.filter(sale => {
+  const dailyRows = reportRows.filter(sale => {
     const date = new Date(sale.date);
     const key = date.getFullYear() + "-" + String(date.getMonth()+1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
     return key === reportDateFilter;
   });
   const dailyTotals = {};
   dailyRows.forEach(sale => { const c = sale.currency || "USD"; dailyTotals[c] = (dailyTotals[c] || 0) + Number(sale.total || 0); });
-  state.sales.forEach(sale => {
+  reportRows.forEach(sale => {
     const currency = sale.currency || "USD";
     const amount = Number(sale.total || 0);
     totals[currency] = (totals[currency] || 0) + amount;
@@ -758,15 +798,17 @@ function reportsPage() {
     const profit = (Number(sale.unitPrice || 0) - Number(sale.purchasePrice || 0)) * Number(sale.quantity || 0);
     totalProfitCDF += toCDF(profit, currency, sale.exchangeRateCdfPerUnit).value;
     const unit = sale.businessUnitName || "Filiale non précisée";
-    salesByUnit[unit] ||= {};
-    salesByUnit[unit][currency] = (salesByUnit[unit][currency] || 0) + amount;
+    const site = sale.site || remoteContext?.siteName || state.siteName;
+    const key = unit + " — " + site;
+    salesByUnit[key] ||= {};
+    salesByUnit[key][currency] = (salesByUnit[key][currency] || 0) + amount;
   });
   return `
     <section>
       <h2>Rapports quotidiens et consolidés</h2>
       <label for="report-date">Date du relevé quotidien</label>
       <input id="report-date" type="date" value="${safe(reportDateFilter)}">
-      <p><b>Site actif :</b> ${safe(remoteContext?.siteName || state.siteName)}</p>
+      <p><b>Sites actifs accessibles :</b> ${remoteContext?.sites?.length || 1}</p><p><b>Ventes consolidées chargées :</b> ${reportRows.length}</p>
       <p><b>Transactions du jour :</b> ${dailyRows.length}</p>
       ${Object.entries(dailyTotals).map(([currency, amount]) => `<p>Ventes du jour — ${currency} : <b>${money(amount, currency)}</b></p>`).join("") || "<p>Aucune vente pour cette date.</p>"}
       <button type="button" id="print-current" class="secondary-btn">Imprimer / enregistrer ce rapport en PDF</button>
@@ -777,7 +819,7 @@ function reportsPage() {
     <section><h2>Rapport consolidé en CDF</h2>
       <p>Chiffre d’affaires converti : <b>${money(consolidatedCDF, "CDF")}</b></p>
       <p>Marge brute estimée : <b>${money(totalProfitCDF, "CDF")}</b></p>
-      <p>Nombre de transactions : ${state.sales.length}</p>
+      <p>Nombre de transactions : ${reportRows.length}</p>
       <p>Conversions estimatives faute de taux historique : ${estimatedConversions}</p>
       <small>Les conversions anciennes sans taux enregistré sont indicatives.</small>
     </section>
