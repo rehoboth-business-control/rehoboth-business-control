@@ -24,7 +24,7 @@ let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], accounts: [], journals: [], fiscalYears: [], accountingEntries: [], accountingLines: [], errors: [] };
 let selectedFiscalYearId = "";
 
-const APP_VERSION = "2026.12.23.15";
+const APP_VERSION = "2026.12.23.16";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
