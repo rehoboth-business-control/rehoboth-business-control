@@ -18,8 +18,9 @@ let remoteContext = null;
 let remoteStatus = "Connexion distante en attente.";
 let saleInProgress = false;
 let selectedBusinessUnitId = "";
+let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.4";
+const APP_VERSION = "2026.12.23.5";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -258,6 +259,33 @@ async function loadRemoteContext() {
       .limit(100);
 
     if (salesError) throw salesError;
+
+    // Chargement des modules Stock, Trésorerie et Réquisitions.
+    // Les politiques RLS Supabase restent la frontière d'accès aux données.
+    const moduleTables = [
+      ["cashRegisters", "cash_registers"],
+      ["cashTransactions", "cash_transactions"],
+      ["purchaseRequests", "purchase_requests"],
+      ["requestItems", "purchase_request_items"],
+      ["requestApprovals", "purchase_request_approvals"],
+      ["purchaseOrders", "purchase_orders"],
+      ["purchaseOrderItems", "purchase_order_items"],
+      ["purchaseReceipts", "purchase_receipts"],
+      ["receiptItems", "purchase_receipt_items"],
+      ["supplierDebts", "supplier_debts"],
+      ["supplierPayments", "supplier_payments"]
+    ];
+    const moduleResults = await Promise.all(moduleTables.map(async ([key, table]) => {
+      const result = await supabase.from(table).select("*").limit(100);
+      return { key, table, data: result.data || [], error: result.error };
+    }));
+    moduleData = { ...moduleData, errors: [] };
+    for (const result of moduleResults) {
+      moduleData[result.key] = result.data;
+      if (result.error) {
+        moduleData.errors.push(result.table + " : " + result.error.message);
+      }
+    }
 
     const remoteProducts = (products || []).map(product => {
       const siteStock = (product.site_stock || []).find(
@@ -773,72 +801,173 @@ function reportsPage() {
   `;
 }
 
+function moduleValue(row, keys, fallback = "—") {
+  for (const key of keys) {
+    if (row && row[key] !== undefined && row[key] !== null && row[key] !== "") {
+      return row[key];
+    }
+  }
+  return fallback;
+}
+
+function moduleDate(value) {
+  if (!value || value === "—") return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? safe(value) : date.toLocaleString("fr-FR");
+}
+
 function treasuryPage() {
+  const registers = moduleData.cashRegisters || [];
+  const transactions = moduleData.cashTransactions || [];
+  const incoming = transactions.filter(row =>
+    ["in", "income", "credit", "entry", "deposit", "encaissement"].includes(
+      String(moduleValue(row, ["transaction_type", "type", "direction"], "")).toLowerCase()
+    )
+  );
+  const outgoing = transactions.filter(row =>
+    ["out", "expense", "debit", "exit", "withdrawal", "decaissement"].includes(
+      String(moduleValue(row, ["transaction_type", "type", "direction"], "")).toLowerCase()
+    )
+  );
+  const sumAmount = rows => rows.reduce((sum, row) =>
+    sum + Number(moduleValue(row, ["amount", "total_amount", "value"], 0) || 0), 0
+  );
+  const errors = (moduleData.errors || []).filter(message =>
+    message.startsWith("cash_registers") || message.startsWith("cash_transactions")
+  );
+
   return `
     <section>
-      <h2>Trésorerie — Caisse et banques</h2>
-      <p>Gestion centralisée des mouvements financiers de REHOBOTH GROUP, avec suivi par filiale, site et devise.</p>
-      <p><b>Connexion aux données :</b> interface préparée; les opérations ne sont pas encore raccordées aux tables Supabase de trésorerie.</p>
+      <h2>Trésorerie — Caisse</h2>
+      <p>Suivi des caisses et des mouvements financiers du site actif.</p>
+      <div class="module-stats">
+        <article><small>Caisses accessibles</small><h3>${registers.length}</h3></article>
+        <article><small>Mouvements chargés</small><h3>${transactions.length}</h3></article>
+        <article><small>Entrées identifiées</small><h3>${money(sumAmount(incoming), currentCurrency())}</h3></article>
+        <article><small>Sorties identifiées</small><h3>${money(sumAmount(outgoing), currentCurrency())}</h3></article>
+      </div>
+      <p><b>Site :</b> ${safe(remoteContext?.siteName || state.siteName)}</p>
+      ${!remoteContext ? "<p class='error-text'>Connexion Supabase nécessaire pour consulter la trésorerie.</p>" : ""}
+      ${errors.map(message => `<p class="error-text">${safe(message)}</p>`).join("")}
     </section>
     <section>
-      <h2>Caisse</h2>
-      <p>• Situation et solde de chaque caisse</p>
-      <p>• Ouverture et clôture de caisse</p>
-      <p>• Entrées de fonds : recettes, versements et remboursements reçus</p>
-      <p>• Sorties de fonds : dépenses, paiements et décaissements autorisés</p>
-      <p>• Justificatifs, référence, motif, responsable et horodatage</p>
+      <h2>Caisses disponibles</h2>
+      ${registers.map(row => `
+        <div class="record-row">
+          <b>${safe(moduleValue(row, ["name", "register_name", "label", "code"], "Caisse"))}</b>
+          <p>Devise : ${safe(moduleValue(row, ["currency", "currency_code"]))}</p>
+          <p>Solde : <b>${safe(moduleValue(row, ["current_balance", "balance", "opening_balance", "initial_balance"]))}</b></p>
+          <p>État : ${safe(moduleValue(row, ["status", "active", "is_active"]))}</p>
+        </div>
+      `).join("") || "<p>Aucune caisse accessible ou aucune caisse enregistrée.</p>"}
     </section>
     <section>
-      <h2>Banques et transferts</h2>
-      <p>• Comptes bancaires et soldes par devise</p>
-      <p>• Dépôts, retraits, virements et rapprochements bancaires</p>
-      <p>• Transferts entre caisses, banques, filiales et sites</p>
+      <h2>Journal des mouvements de caisse</h2>
+      ${transactions.slice().sort((a,b) =>
+        new Date(moduleValue(b, ["created_at", "transaction_date", "date"], 0)) -
+        new Date(moduleValue(a, ["created_at", "transaction_date", "date"], 0))
+      ).map(row => `
+        <div class="record-row">
+          <b>${safe(moduleValue(row, ["reference", "transaction_number", "code"], "Mouvement"))}</b>
+          <p>Type : ${safe(moduleValue(row, ["transaction_type", "type", "direction"]))}</p>
+          <p>Montant : <b>${safe(moduleValue(row, ["amount", "total_amount", "value"]))} ${safe(moduleValue(row, ["currency", "currency_code"], ""))}</b></p>
+          <p>Motif : ${safe(moduleValue(row, ["description", "notes", "reason", "label"]))}</p>
+          <small>${moduleDate(moduleValue(row, ["created_at", "transaction_date", "date"], ""))}</small>
+        </div>
+      `).join("") || "<p>Aucun mouvement de caisse accessible.</p>"}
     </section>
     <section>
-      <h2>Contrôles et rapports</h2>
-      <p>• Journal chronologique des encaissements et décaissements</p>
-      <p>• Solde théorique, solde physique et écarts de caisse</p>
-      <p>• Rapports par période, filiale, site, caisse et devise</p>
-      <p>• Traçabilité et pièces justificatives; aucune suppression silencieuse d'opération validée</p>
+      <h2>Contrôle et traçabilité</h2>
+      <p>Les données affichées proviennent directement des tables <b>cash_registers</b> et <b>cash_transactions</b>, selon les autorisations Supabase du compte connecté.</p>
+      <p>Aucune opération financière n'est créée ou modifiée par cette vue de consultation.</p>
     </section>
   `;
 }
 
 function requisitionsPage() {
+  const requests = moduleData.purchaseRequests || [];
+  const approvals = moduleData.requestApprovals || [];
+  const orders = moduleData.purchaseOrders || [];
+  const receipts = moduleData.purchaseReceipts || [];
+  const debts = moduleData.supplierDebts || [];
+  const payments = moduleData.supplierPayments || [];
+  const errors = (moduleData.errors || []).filter(message =>
+    /purchase_|supplier_/.test(message)
+  );
+
   return `
     <section>
-      <h2>Réquisitions et demandes d'achat</h2>
-      <p>Cycle de demande interne, autorisation, commande, réception et paiement, avec suivi par filiale et site.</p>
-      <p><b>Connexion aux données :</b> interface préparée; le workflow sera activé après vérification des tables, rôles et règles RLS Supabase.</p>
+      <h2>Réquisitions et approvisionnements</h2>
+      <p>Suivi du cycle de demande interne, validation, commande fournisseur, réception et paiement.</p>
+      <p><b>Site actif :</b> ${safe(remoteContext?.siteName || state.siteName)}</p>
+      <div class="module-stats">
+        <article><small>Demandes</small><h3>${requests.length}</h3></article>
+        <article><small>Approbations</small><h3>${approvals.length}</h3></article>
+        <article><small>Commandes</small><h3>${orders.length}</h3></article>
+        <article><small>Réceptions</small><h3>${receipts.length}</h3></article>
+      </div>
+      ${!remoteContext ? "<p class='error-text'>Connexion Supabase nécessaire pour consulter les réquisitions.</p>" : ""}
+      ${errors.map(message => `<p class="error-text">${safe(message)}</p>`).join("")}
     </section>
     <section>
-      <h2>1. Demandes et réquisitions</h2>
-      <p>• Nouvelle demande : article ou service, quantité, unité, motif et urgence</p>
-      <p>• Demandeur, filiale, site, date et pièces jointes</p>
-      <p>• Vérification de disponibilité en stock avant achat</p>
+      <h2>Demandes de réquisition</h2>
+      ${requests.slice().sort((a,b) =>
+        new Date(moduleValue(b, ["created_at", "requested_at", "request_date"], 0)) -
+        new Date(moduleValue(a, ["created_at", "requested_at", "request_date"], 0))
+      ).map(row => {
+        const requestId = moduleValue(row, ["id"], "");
+        const relatedItems = (moduleData.requestItems || []).filter(item =>
+          moduleValue(item, ["request_id", "purchase_request_id"], "") === requestId
+        );
+        return `
+          <div class="record-row">
+            <b>${safe(moduleValue(row, ["request_number", "reference", "code"], "Réquisition"))}</b>
+            <p>Objet : ${safe(moduleValue(row, ["title", "purpose", "description", "notes"]))}</p>
+            <p>Statut : <b>${safe(moduleValue(row, ["status", "state"]))}</b> · Priorité : ${safe(moduleValue(row, ["priority", "urgency"]))}</p>
+            <p>Articles associés : ${relatedItems.length || "Détails non accessibles"}</p>
+            <small>${moduleDate(moduleValue(row, ["created_at", "requested_at", "request_date"], ""))}</small>
+          </div>
+        `;
+      }).join("") || "<p>Aucune réquisition accessible ou aucune demande enregistrée.</p>"}
     </section>
     <section>
-      <h2>2. Validation et autorisations</h2>
-      <p>• Circuit d'approbation selon les responsabilités et seuils</p>
-      <p>• États : brouillon, soumise, approuvée, rejetée ou annulée avec motif</p>
-      <p>• Historique des décisions, approbateur et date</p>
+      <h2>Approbations et décisions</h2>
+      ${approvals.map(row => `
+        <div class="record-row">
+          <b>Demande : ${safe(moduleValue(row, ["request_id", "purchase_request_id"]))}</b>
+          <p>Décision : ${safe(moduleValue(row, ["status", "decision", "approval_status"]))}</p>
+          <p>Commentaire : ${safe(moduleValue(row, ["comments", "notes", "reason"]))}</p>
+          <small>${moduleDate(moduleValue(row, ["created_at", "approved_at"], ""))}</small>
+        </div>
+      `).join("") || "<p>Aucune décision accessible.</p>"}
     </section>
     <section>
-      <h2>3. Achats et réception</h2>
-      <p>• Transformation des demandes approuvées en commandes fournisseurs</p>
-      <p>• Suivi fournisseur, prix, devise, délais et conditions</p>
-      <p>• Réception totale ou partielle avec contrôle des quantités et qualité</p>
-      <p>• Mise à jour du stock uniquement après réception confirmée</p>
+      <h2>Commandes et réceptions fournisseurs</h2>
+      <p><b>Commandes :</b> ${orders.length} · <b>Réceptions :</b> ${receipts.length}</p>
+      ${orders.map(row => `
+        <div class="record-row">
+          <b>${safe(moduleValue(row, ["order_number", "reference", "code"], "Commande fournisseur"))}</b>
+          <p>Statut : ${safe(moduleValue(row, ["status", "state"]))}</p>
+          <p>Montant : ${safe(moduleValue(row, ["total_amount", "total", "amount"]))} ${safe(moduleValue(row, ["currency", "currency_code"], ""))}</p>
+        </div>
+      `).join("") || "<p>Aucune commande accessible.</p>"}
+      ${receipts.map(row => `
+        <div class="record-row">
+          <b>${safe(moduleValue(row, ["receipt_number", "reference", "code"], "Réception fournisseur"))}</b>
+          <p>Statut : ${safe(moduleValue(row, ["status", "state"]))}</p>
+          <small>${moduleDate(moduleValue(row, ["created_at", "received_at"], ""))}</small>
+        </div>
+      `).join("")}
     </section>
     <section>
-      <h2>4. Factures et paiements</h2>
-      <p>• Factures fournisseurs, dettes et échéances</p>
-      <p>• Demandes de paiement, autorisation et décaissement depuis la trésorerie</p>
-      <p>• Rapprochement commande–réception–facture–paiement</p>
+      <h2>Dettes et paiements fournisseurs</h2>
+      <p>Dettes fournisseurs accessibles : <b>${debts.length}</b></p>
+      <p>Paiements fournisseurs accessibles : <b>${payments.length}</b></p>
+      <p>Les opérations de paiement restent soumises aux validations et règles de sécurité configurées dans Supabase.</p>
     </section>
     <section>
-      <h2>Suivi des réquisitions</h2>
-      <p>Tableau de suivi par statut, filiale, site, demandeur, fournisseur et période, avec piste d'audit.</p>
+      <h2>Tables connectées</h2>
+      <p>purchase_requests · purchase_request_items · purchase_request_approvals · purchase_orders · purchase_order_items · purchase_receipts · purchase_receipt_items · supplier_debts · supplier_payments</p>
     </section>
   `;
 }
