@@ -7,7 +7,7 @@
 <circle cx="256" cy="256" r="246" fill="url(#bg)"/>
 <circle cx="256" cy="256" r="228" fill="none" stroke="url(#gold)" stroke-width="9"/>
 <g fill="url(#gold)" stroke="#f8df9a" stroke-width="1.5">
- <path d="M105 336V176h32l43 68 43-68h32v160h-34v-104l-41 62-41-62v104z"/>
+ <path d="M105 336V176h62c42 0 66 21 66 56 0 20-9 35-25 44 23 8 35 25 35 49 0 38-27 61-72 61h-66zm35-96h27c21 0 32-8 32-24s-11-24-32-24h-27zm0 115h31c23 0 35-9 35-26s-12-26-35-26h-31z"/>
  <path d="M277 336V176h69c40 0 63 21 63 54 0 22-11 38-30 47l38 59h-42l-32-51h-31v51zm35-81h32c19 0 29-9 29-24s-10-23-29-23h-32z"/>
 </g>
 <g fill="none" stroke="url(#gold)" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
