@@ -1,10 +1,10 @@
-const CACHE_NAME = "rehoboth-business-control-v14";
+const CACHE_NAME = "rehoboth-business-control-v15";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./style.css",
-  "./db.js?v=20261223-12",
-  "./App.js?v=20261223-12",
+  "./db.js?v=20261223-13",
+  "./App.js?v=20261223-13",
   "./manifest.json",
   "./rehoboth-logo.svg",
   "./rehoboth-logo.svg?v=20261223-8"
