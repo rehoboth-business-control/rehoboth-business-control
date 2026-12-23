@@ -117,7 +117,7 @@ footer {
 }
 
 
-.brand-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.brand-mark{width:64px;height:64px;border-radius:50%;border:2px solid var(--gold);object-fit:cover;flex:0 0 auto}nav button{white-space:nowrap;flex:0 0 auto}nav{overflow-x:auto;align-items:center} .error-text{color:var(--danger)}.record-row{padding:12px 0;border-bottom:1px solid var(--border)}
+.brand-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.brand-mark{width:64px;height:64px;border-radius:50%;border:3px solid #2874d0;object-fit:cover;flex:0 0 auto}nav button{white-space:nowrap;flex:0 0 auto}nav{overflow-x:auto;align-items:center} .error-text{color:var(--danger)}.record-row{padding:12px 0;border-bottom:1px solid var(--border)}
 @media(max-width:600px){.brand-mark{width:54px;height:54px}.brand-heading h1{font-size:18px}}
 
 .module-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin:16px 0}
@@ -136,3 +136,9 @@ footer {
 .welcome-values{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
 .welcome-values span{border:1px solid #d5a642;border-radius:20px;color:#f1cb70;padding:8px 12px;font-size:11px;font-weight:800;letter-spacing:1px}
 .welcome-note{color:#dce3ef;font-size:13px;font-style:italic;margin:12px 0 0}
+
+
+/* Identité visuelle de lancement REHOBOTH */
+.launch-logo{display:block;width:112px;height:112px;object-fit:contain;margin:0 0 14px;border-radius:50%;border:3px solid #2874d0;box-shadow:0 0 0 3px rgba(40,116,208,.16)}
+.launch-values{color:#f1cb70!important;font-weight:800;letter-spacing:1.5px;font-size:11px;margin-top:10px}
+header .brand-mark{border-color:#2874d0}
