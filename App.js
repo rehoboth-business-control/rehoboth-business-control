@@ -23,7 +23,7 @@ let reportDateFilter = reportDateNow.getFullYear() + '-' + String(reportDateNow.
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.13";
+const APP_VERSION = "2026.12.23.15";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
