@@ -381,6 +381,8 @@ function header() {
         ["dashboard", "Accueil"],
         ["products", "Articles"],
         ["stock", "Stock"],
+        ["treasury", "Trésorerie"],
+        ["requisitions", "Réquisitions"],
         ["accounting", "Comptabilité"],
         ["sales", "Ventes"],
         ["reports", "Rapports"],
@@ -771,6 +773,76 @@ function reportsPage() {
   `;
 }
 
+function treasuryPage() {
+  return `
+    <section>
+      <h2>Trésorerie — Caisse et banques</h2>
+      <p>Gestion centralisée des mouvements financiers de REHOBOTH GROUP, avec suivi par filiale, site et devise.</p>
+      <p><b>Connexion aux données :</b> interface préparée; les opérations ne sont pas encore raccordées aux tables Supabase de trésorerie.</p>
+    </section>
+    <section>
+      <h2>Caisse</h2>
+      <p>• Situation et solde de chaque caisse</p>
+      <p>• Ouverture et clôture de caisse</p>
+      <p>• Entrées de fonds : recettes, versements et remboursements reçus</p>
+      <p>• Sorties de fonds : dépenses, paiements et décaissements autorisés</p>
+      <p>• Justificatifs, référence, motif, responsable et horodatage</p>
+    </section>
+    <section>
+      <h2>Banques et transferts</h2>
+      <p>• Comptes bancaires et soldes par devise</p>
+      <p>• Dépôts, retraits, virements et rapprochements bancaires</p>
+      <p>• Transferts entre caisses, banques, filiales et sites</p>
+    </section>
+    <section>
+      <h2>Contrôles et rapports</h2>
+      <p>• Journal chronologique des encaissements et décaissements</p>
+      <p>• Solde théorique, solde physique et écarts de caisse</p>
+      <p>• Rapports par période, filiale, site, caisse et devise</p>
+      <p>• Traçabilité et pièces justificatives; aucune suppression silencieuse d'opération validée</p>
+    </section>
+  `;
+}
+
+function requisitionsPage() {
+  return `
+    <section>
+      <h2>Réquisitions et demandes d'achat</h2>
+      <p>Cycle de demande interne, autorisation, commande, réception et paiement, avec suivi par filiale et site.</p>
+      <p><b>Connexion aux données :</b> interface préparée; le workflow sera activé après vérification des tables, rôles et règles RLS Supabase.</p>
+    </section>
+    <section>
+      <h2>1. Demandes et réquisitions</h2>
+      <p>• Nouvelle demande : article ou service, quantité, unité, motif et urgence</p>
+      <p>• Demandeur, filiale, site, date et pièces jointes</p>
+      <p>• Vérification de disponibilité en stock avant achat</p>
+    </section>
+    <section>
+      <h2>2. Validation et autorisations</h2>
+      <p>• Circuit d'approbation selon les responsabilités et seuils</p>
+      <p>• États : brouillon, soumise, approuvée, rejetée ou annulée avec motif</p>
+      <p>• Historique des décisions, approbateur et date</p>
+    </section>
+    <section>
+      <h2>3. Achats et réception</h2>
+      <p>• Transformation des demandes approuvées en commandes fournisseurs</p>
+      <p>• Suivi fournisseur, prix, devise, délais et conditions</p>
+      <p>• Réception totale ou partielle avec contrôle des quantités et qualité</p>
+      <p>• Mise à jour du stock uniquement après réception confirmée</p>
+    </section>
+    <section>
+      <h2>4. Factures et paiements</h2>
+      <p>• Factures fournisseurs, dettes et échéances</p>
+      <p>• Demandes de paiement, autorisation et décaissement depuis la trésorerie</p>
+      <p>• Rapprochement commande–réception–facture–paiement</p>
+    </section>
+    <section>
+      <h2>Suivi des réquisitions</h2>
+      <p>Tableau de suivi par statut, filiale, site, demandeur, fournisseur et période, avec piste d'audit.</p>
+    </section>
+  `;
+}
+
 function accountingPage() {
   return '<section><h2>Comptabilité générale — SYSCOHADA révisé</h2><p>Organisation : REHOBOTH GROUP. Comptabilité par filiale avec consolidation centrale.</p><p>Cette rubrique est en cours de raccordement sécurisé aux tables accounting_accounts, accounting_journals, accounting_fiscal_years, accounting_entries et accounting_entry_lines.</p><p>Aucune écriture ne sera créée, modifiée ou validée automatiquement sans utiliser les procédures sécurisées prévues dans Supabase.</p></section><section><h2>Modules comptables</h2><p>Plan comptable SYSCOHADA</p><p>Journaux comptables</p><p>Exercices comptables</p><p>Écritures au journal (débit / crédit)</p><p>Grand livre et balance</p><p>États financiers</p></section>';
 }
@@ -869,6 +941,8 @@ function render() {
     dashboard,
     products: productsPage,
     stock: stockPage,
+    treasury: treasuryPage,
+    requisitions: requisitionsPage,
     accounting: accountingPage,
     sales: salesPage,
     reports: reportsPage,
