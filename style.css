@@ -125,3 +125,14 @@ footer {
 .module-stats article small{display:block;color:#5c6678;font-size:12px;margin-bottom:7px}
 .module-stats article h3{color:var(--navy);font-size:18px;overflow-wrap:anywhere}
 .record-row small{color:#667085;font-size:12px}
+
+
+/* Accueil institutionnel REHOBOTH */
+.welcome-panel{background:linear-gradient(135deg,#101b35 0%,#1c2b4b 68%,#26395f 100%);color:#fff;border:1px solid #d5a642;border-top:5px solid #d5a642;padding:25px 22px}
+.welcome-brand{font-family:Georgia,serif;font-size:clamp(23px,5vw,31px);font-weight:700;letter-spacing:2px;color:#fff}
+.welcome-kicker{color:#d5a642!important;font-weight:800;letter-spacing:3px;font-size:12px;margin:7px 0 20px!important}
+.welcome-panel h2{color:#fff;font-size:22px;line-height:1.35;margin-bottom:13px}
+.welcome-vision{font-size:16px;line-height:1.75;color:#f2f4f8;margin:0 0 20px}
+.welcome-values{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.welcome-values span{border:1px solid #d5a642;border-radius:20px;color:#f1cb70;padding:8px 12px;font-size:11px;font-weight:800;letter-spacing:1px}
+.welcome-note{color:#dce3ef;font-size:13px;font-style:italic;margin:12px 0 0}
