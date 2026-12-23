@@ -20,7 +20,7 @@ let saleInProgress = false;
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.6";
+const APP_VERSION = "2026.12.23.7";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -394,7 +394,7 @@ function businessUnitOptions(selected) {
 function header() {
   return `
     <header>
-      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-6" alt="REHOBOTH GROUP"></div>
+      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-7" alt="REHOBOTH GROUP"></div>
       <small>${safe(state.siteName)}</small>
       <p style="font-size:12px;color:#d5a642">
         ${safe(remoteStatus)}
