@@ -20,7 +20,7 @@ let saleInProgress = false;
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.7";
+const APP_VERSION = "2026.12.23.8";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -31,32 +31,41 @@ const CURRENCIES = {
   RWF: "Franc rwandais"
 };
 
-try {
-  const { createClient } = await import(
-    "https://esm.sh/@supabase/supabase-js@2"
-  );
+async function initializeSupabase() {
+  try {
+    const { createClient } = await import(
+      "https://esm.sh/@supabase/supabase-js@2"
+    );
 
-  supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+    supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-  const { data, error } = await supabase.auth.getSession();
-  if (error) throw error;
+    supabase.auth.onAuthStateChange((event, session) => {
+      authSession = session;
 
-  authSession = data.session;
+      if (event === "SIGNED_IN" && session) {
+        loadRemoteContext();
+      } else if (event === "SIGNED_OUT" || !session) {
+        remoteContext = null;
+        remoteStatus = "Déconnecté de Supabase.";
+        render();
+      }
+    });
 
-  supabase.auth.onAuthStateChange((_event, session) => {
-    authSession = session;
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    authSession = data.session;
 
-    if (session) {
+    if (authSession) {
       loadRemoteContext();
     } else {
-      remoteContext = null;
-      remoteStatus = "Déconnecté de Supabase.";
+      remoteStatus = "Connexion prête — authentification requise.";
       render();
     }
-  });
-} catch (error) {
-  console.warn("Connexion distante indisponible.", error);
-  remoteStatus = "Connexion distante indisponible.";
+  } catch (error) {
+    console.warn("Connexion distante indisponible.", error);
+    remoteStatus = "Connexion distante indisponible.";
+    render();
+  }
 }
 
 function id() {
@@ -394,7 +403,7 @@ function businessUnitOptions(selected) {
 function header() {
   return `
     <header>
-      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-7" alt="REHOBOTH GROUP"></div>
+      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-8" alt="REHOBOTH GROUP"></div>
       <small>${safe(state.siteName)}</small>
       <p style="font-size:12px;color:#d5a642">
         ${safe(remoteStatus)}
@@ -1421,13 +1430,7 @@ app.addEventListener("submit", async event => {
 });
 
 render();
-
-if (authSession) {
-  loadRemoteContext();
-}
+initializeSupabase();
 
 const status = document.getElementById("app-status");
-
-if (status) {
-  status.textContent = "Application initialisée.";
-}
+if (status) status.textContent = "Application initialisée — connexion en arrière-plan.";
