@@ -42,7 +42,7 @@ self.addEventListener("fetch", event => {
   // qu'une ancienne version de l'application reste affichée.
   const isAppResource =
     request.mode === "navigate" ||
-    /\\.(?:html|js|css|json)$/.test(url.pathname);
+    /\.(?:html|js|css|json)$/.test(url.pathname);
 
   if (isAppResource) {
     event.respondWith((async () => {
