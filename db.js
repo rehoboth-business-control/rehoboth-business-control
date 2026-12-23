@@ -11,7 +11,7 @@ export const SUPPORTED_CURRENCIES = [
 
 export function freshState() {
   return {
-    version: 2,
+    version: 3,
     siteName: "Site principal",
     products: [],
     sales: [],
@@ -57,21 +57,25 @@ function normalizeRecord(record, type) {
 }
 
 function normalizeState(data) {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Structure de données locale invalide.");
+  }
+
   const defaults = freshState();
 
   return {
     ...defaults,
     ...data,
-    version: 2,
+    version: 3,
 
     settings: {
       ...defaults.settings,
-      ...(data.settings || {}),
+      ...(data.settings && typeof data.settings === "object" && !Array.isArray(data.settings) ? data.settings : {}),
       referenceCurrency: "CDF",
 
       exchangeRates: {
         ...defaults.settings.exchangeRates,
-        ...(data.settings?.exchangeRates || {}),
+        ...(data.settings?.exchangeRates && typeof data.settings.exchangeRates === "object" ? data.settings.exchangeRates : {}),
         CDF: 1
       }
     },
@@ -117,6 +121,9 @@ export function loadData() {
 
 export function saveData(data) {
   try {
+    if (!data || typeof data !== "object" || Array.isArray(data)) {
+      throw new Error("Données à sauvegarder invalides.");
+    }
     data.lastUpdated = new Date().toISOString();
 
     localStorage.setItem(
