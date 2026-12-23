@@ -1109,6 +1109,21 @@ function accountingPage() {
     const bal = r.debit-r.credit;
     return "<tr><td>" + safe(r.account.account_number) + "</td><td>" + safe(r.account.account_name) + "</td><td>" + fmt(r.debit) + "</td><td>" + fmt(r.credit) + "</td><td>" + fmt(Math.max(bal,0)) + "</td><td>" + fmt(Math.max(-bal,0)) + "</td></tr>";
   }).join("");
+  const entryMap = new Map(entries.map(e => [e.id, e]));
+  const runningBalances = new Map();
+  const ledgerDetailRows = yearLines.slice().sort((a,b) => {
+    const ea = entryMap.get(a.entry_id), eb = entryMap.get(b.entry_id);
+    return new Date(ea?.entry_date || 0) - new Date(eb?.entry_date || 0);
+  }).map(line => {
+    const account = accountMap.get(line.account_id);
+    const entry = entryMap.get(line.entry_id);
+    if (!account || !entry) return "";
+    const journal = journalMap.get(entry.journal_id);
+    const debit = Number(line.debit || 0), credit = Number(line.credit || 0);
+    const balance = (runningBalances.get(account.id) || 0) + debit - credit;
+    runningBalances.set(account.id, balance);
+    return "<tr><td>" + safe(account.account_number) + "</td><td>" + safe(moduleDate(entry.entry_date)) + "</td><td>" + safe(journal?.code || "—") + "</td><td>" + safe(entry.entry_number || "—") + "</td><td>" + safe(line.description || entry.description || "—") + "</td><td>" + fmt(debit) + "</td><td>" + fmt(credit) + "</td><td>" + fmt(balance) + "</td></tr>";
+  }).join("");
   const selectedErrors = (moduleData.errors || []).filter(m => /^(accounts|journals|fiscalYears|entries|entry_lines)/.test(m));
   const classNet = [1,2,3,4,5].reduce((s,n) => s + ((classes[String(n)]?.credit || 0)-(classes[String(n)]?.debit || 0)),0);
   const incomeNet = [6,7,8].reduce((s,n) => s + ((classes[String(n)]?.credit || 0)-(classes[String(n)]?.debit || 0)),0);
@@ -1124,7 +1139,7 @@ function accountingPage() {
     (!years.length ? "<p>Aucun exercice accessible pour cette filiale.</p>" : "") +
     (years.length && !year ? "<p>Sélectionnez un exercice.</p>" : "") + "</section>" +
     (year ? "<section><h2>Journaux comptables</h2><p>Écritures au statut <b>posted</b> uniquement.</p><table><thead><tr><th>Date</th><th>Journal</th><th>N° pièce</th><th>Libellé / référence</th><th>Débit</th><th>Crédit</th><th>Contrôle</th></tr></thead><tbody>" + (journalRows || "<tr><td colspan='7'>Aucune écriture validée.</td></tr>") + "</tbody></table></section>" +
-    "<section><h2>Grand livre général</h2><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Débit</th><th>Crédit</th><th>Solde débiteur</th><th>Solde créditeur</th></tr></thead><tbody>" + (ledgerRows || "<tr><td colspan='6'>Aucun mouvement.</td></tr>") + "</tbody></table></section>" +
+    "<section><h2>Grand livre général — détail des mouvements</h2><table><thead><tr><th>Compte</th><th>Date</th><th>Journal</th><th>N° pièce</th><th>Libellé</th><th>Débit</th><th>Crédit</th><th>Solde cumulé</th></tr></thead><tbody>" + (ledgerDetailRows || "<tr><td colspan='8'>Aucun mouvement.</td></tr>") + "</tbody></table></section>" +
     "<section><h2>Balance générale</h2><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Débit</th><th>Crédit</th><th>Solde débiteur</th><th>Solde créditeur</th></tr></thead><tbody>" + (ledgerRows || "<tr><td colspan='6'>Aucune ligne.</td></tr>") + "</tbody><tfoot><tr><th colspan='2'>Totaux</th><th>" + fmt(totalDebit) + "</th><th>" + fmt(totalCredit) + "</th><th>" + fmt(trialDebit) + "</th><th>" + fmt(trialCredit) + "</th></tr></tfoot></table><p><b>Équilibre :</b> " + (Math.abs(totalDebit-totalCredit)<=0.0001 ? "Oui" : "Non — écart à analyser") + "</p></section>" +
     "<section><h2>États de synthèse — contrôle par classes</h2><p>Calculés sur les seules écritures validées. Les états normalisés complets nécessitent encore le paramétrage détaillé des rubriques SYSCOHADA.</p><table><thead><tr><th>Classe</th><th>Débit</th><th>Crédit</th><th>Solde net</th></tr></thead><tbody>" + classRows + "</tbody></table><p><b>Classes 1 à 5 — solde net :</b> " + fmt(classNet) + "</p><p><b>Classes 6 à 8 — solde net :</b> " + fmt(incomeNet) + "</p></section>" : "") +
     "<section><h2>Plan comptable et journaux</h2><p>Comptes actifs : <b>" + accounts.length + "</b> · Journaux : <b>" + journals.length + "</b> · Exercices : <b>" + years.length + "</b></p><p>Aucune écriture n'est créée, modifiée ou validée depuis ces états.</p></section>";
