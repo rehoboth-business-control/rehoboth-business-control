@@ -787,7 +787,16 @@ function reportsPage() {
     return key === reportDateFilter;
   });
   const dailyTotals = {};
-  dailyRows.forEach(sale => { const c = sale.currency || "USD"; dailyTotals[c] = (dailyTotals[c] || 0) + Number(sale.total || 0); });
+  const dailyBySite = {};
+  dailyRows.forEach(sale => {
+    const c = sale.currency || "USD";
+    const amount = Number(sale.total || 0);
+    dailyTotals[c] = (dailyTotals[c] || 0) + amount;
+    const site = sale.site || remoteContext?.siteName || state.siteName;
+    if (!dailyBySite[site]) dailyBySite[site] = { count: 0, totals: {} };
+    dailyBySite[site].count++;
+    dailyBySite[site].totals[c] = (dailyBySite[site].totals[c] || 0) + amount;
+  });
   reportRows.forEach(sale => {
     const currency = sale.currency || "USD";
     const amount = Number(sale.total || 0);
@@ -811,6 +820,9 @@ function reportsPage() {
       <p><b>Sites actifs accessibles :</b> ${remoteContext?.sites?.length || 1}</p><p><b>Ventes consolidées chargées :</b> ${reportRows.length}</p>
       <p><b>Transactions du jour :</b> ${dailyRows.length}</p>
       ${Object.entries(dailyTotals).map(([currency, amount]) => `<p>Ventes du jour — ${currency} : <b>${money(amount, currency)}</b></p>`).join("") || "<p>Aucune vente pour cette date.</p>"}
+    </section>
+    <section><h2>Relevé quotidien par site</h2>
+      ${Object.entries(dailyBySite).map(([site, data]) => "<div class=\"record-row\"><b>" + safe(site) + "</b><p>Transactions : " + data.count + "</p>" + Object.entries(data.totals).map(([currency, amount]) => "<p>" + currency + " : " + money(amount, currency) + "</p>").join("") + "</div>").join("") || "<p>Aucune vente pour cette date.</p>"}
     </section>
     <section><h2>Rapport commercial par devise</h2>
       ${Object.entries(totals).map(([currency, amount]) => `<p>${currency} : <b>${money(amount, currency)}</b></p>`).join("") || "<p>Aucune transaction.</p>"}
