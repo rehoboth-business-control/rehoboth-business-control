@@ -20,7 +20,7 @@ let saleInProgress = false;
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.10";
+const APP_VERSION = "2026.12.23.11";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -727,6 +727,7 @@ function salesPage() {
             <p>Total : ${money(sale.total, currency)}</p>
             <p>Devise : ${currency}</p>
             <small>${safe(sale.date)}</small>
+            <p><button type="button" class="secondary-btn" data-invoice-id="${safe(sale.remoteSaleId || sale.id)}">Facture commerciale · Imprimer / PDF</button></p>
           </div>
         `;
       }).join("") || "<p>Aucune vente enregistrée.</p>"}
@@ -736,90 +737,58 @@ function salesPage() {
 
 function reportsPage() {
   const totals = {};
+  const salesByUnit = {};
   let consolidatedCDF = 0;
   let estimatedConversions = 0;
   let totalProfitCDF = 0;
-
+  const dailyRows = state.sales.filter(sale => {
+    const date = new Date(sale.date);
+    const key = date.getFullYear() + "-" + String(date.getMonth()+1).padStart(2,"0") + "-" + String(date.getDate()).padStart(2,"0");
+    return key === reportDateFilter;
+  });
+  const dailyTotals = {};
+  dailyRows.forEach(sale => { const c = sale.currency || "USD"; dailyTotals[c] = (dailyTotals[c] || 0) + Number(sale.total || 0); });
   state.sales.forEach(sale => {
     const currency = sale.currency || "USD";
     const amount = Number(sale.total || 0);
-
     totals[currency] = (totals[currency] || 0) + amount;
-
-    const conversion = toCDF(
-      amount,
-      currency,
-      sale.exchangeRateCdfPerUnit
-    );
-
+    const conversion = toCDF(amount, currency, sale.exchangeRateCdfPerUnit);
     consolidatedCDF += conversion.value;
-
-    if (conversion.estimated && currency !== "CDF") {
-      estimatedConversions++;
-    }
-
-    const profit =
-      (Number(sale.unitPrice || 0) -
-       Number(sale.purchasePrice || 0)) *
-      Number(sale.quantity || 0);
-
-    totalProfitCDF += toCDF(
-      profit,
-      currency,
-      sale.exchangeRateCdfPerUnit
-    ).value;
-  });
-
-  const salesByUnit = {};
-
-  state.sales.forEach(sale => {
+    if (conversion.estimated && currency !== "CDF") estimatedConversions++;
+    const profit = (Number(sale.unitPrice || 0) - Number(sale.purchasePrice || 0)) * Number(sale.quantity || 0);
+    totalProfitCDF += toCDF(profit, currency, sale.exchangeRateCdfPerUnit).value;
     const unit = sale.businessUnitName || "Filiale non précisée";
-    salesByUnit[unit] = (salesByUnit[unit] || 0) + Number(sale.total || 0);
+    salesByUnit[unit] ||= {};
+    salesByUnit[unit][currency] = (salesByUnit[unit][currency] || 0) + amount;
   });
-
   return `
     <section>
-      <h2>Rapport commercial par devise</h2>
-      ${Object.entries(totals).map(([currency, amount]) => `
-        <p>${currency} : <b>${money(amount, currency)}</b></p>
-      `).join("") || "<p>Aucune transaction.</p>"}
+      <h2>Rapports quotidiens et consolidés</h2>
+      <label for="report-date">Date du relevé quotidien</label>
+      <input id="report-date" type="date" value="${safe(reportDateFilter)}">
+      <p><b>Site actif :</b> ${safe(remoteContext?.siteName || state.siteName)}</p>
+      <p><b>Transactions du jour :</b> ${dailyRows.length}</p>
+      ${Object.entries(dailyTotals).map(([currency, amount]) => `<p>Ventes du jour — ${currency} : <b>${money(amount, currency)}</b></p>`).join("") || "<p>Aucune vente pour cette date.</p>"}
+      <button type="button" id="print-current" class="secondary-btn">Imprimer / enregistrer ce rapport en PDF</button>
     </section>
-
-    <section>
-      <h2>Rapport consolidé en CDF</h2>
-      <p>Chiffre d'affaires converti :</p>
-      <h2>${money(consolidatedCDF, "CDF")}</h2>
-      <p>Marge brute estimée :</p>
-      <h3>${money(totalProfitCDF, "CDF")}</h3>
+    <section><h2>Rapport commercial par devise</h2>
+      ${Object.entries(totals).map(([currency, amount]) => `<p>${currency} : <b>${money(amount, currency)}</b></p>`).join("") || "<p>Aucune transaction.</p>"}
+    </section>
+    <section><h2>Rapport consolidé en CDF</h2>
+      <p>Chiffre d’affaires converti : <b>${money(consolidatedCDF, "CDF")}</b></p>
+      <p>Marge brute estimée : <b>${money(totalProfitCDF, "CDF")}</b></p>
       <p>Nombre de transactions : ${state.sales.length}</p>
-      <p>Conversions utilisant un taux actuel faute de taux historique :
-        ${estimatedConversions}
-      </p>
-      <small>
-        Les conversions des anciennes opérations sans taux enregistré
-        sont indicatives et non des valeurs historiques certifiées.
-      </small>
+      <p>Conversions estimatives faute de taux historique : ${estimatedConversions}</p>
+      <small>Les conversions anciennes sans taux enregistré sont indicatives.</small>
     </section>
-
-    <section>
-      <h2>Chiffre d'affaires par filiale</h2>
-      ${Object.entries(salesByUnit).map(([unit, amount]) => `
-        <p>${safe(unit)} : <b>${money(amount, currentCurrency())}</b></p>
-      `).join("") || "<p>Aucune vente.</p>"}
+    <section><h2>Chiffre d’affaires par filiale</h2>
+      ${Object.entries(salesByUnit).map(([unit, currencies]) => `<div class="record-row"><b>${safe(unit)}</b>${Object.entries(currencies).map(([currency, amount]) => `<p>${currency} : ${money(amount, currency)}</p>`).join("")}</div>`).join("") || "<p>Aucune vente.</p>"}
     </section>
-
-    <section>
-      <h2>État du stock</h2>
-      ${state.products.map(product => `
-        <p>
-          ${safe(product.name)} : ${product.stock} unité(s) —
-          ${money(product.salePrice, product.currency || "USD")}
-        </p>
-      `).join("") || "<p>Aucun stock disponible.</p>"}
+    <section><h2>État du stock</h2>
+      ${state.products.map(product => `<p>${safe(product.name)} : ${product.stock} unité(s) — ${money(product.salePrice, product.currency || "USD")}</p>`).join("") || "<p>Aucun stock disponible.</p>"}
     </section>
   `;
 }
-
 function moduleValue(row, keys, fallback = "—") {
   for (const key of keys) {
     if (row && row[key] !== undefined && row[key] !== null && row[key] !== "") {
@@ -1052,6 +1021,43 @@ function settingsPage() {
   `;
 }
 
+function openPrintableDocument(title, bodyHtml) {
+  const printWindow = window.open("", "_blank");
+  if (!printWindow) { notify("Autorisez les fenêtres contextuelles pour créer le PDF."); return; }
+  printWindow.document.open();
+  printWindow.document.write("<!doctype html><html lang=\"fr\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>" + safe(title) + "</title>" +
+    "<style>body{font:14px Arial,sans-serif;color:#202b3c;margin:28px;line-height:1.5}h1,h2{color:#101b35}h1{font-size:22px;border-bottom:3px solid #d5a642;padding-bottom:10px}h2{font-size:17px;margin-top:22px}table{width:100%;border-collapse:collapse;margin:12px 0}th,td{border:1px solid #ccd2dc;padding:8px;text-align:left}th{background:#edf0f5}.notice{border:1px solid #d5a642;padding:10px;margin:18px 0;background:#fffaf0}button,form,input,select{display:none!important}footer{margin-top:30px;border-top:1px solid #ccc;padding-top:12px;font-size:12px}@media print{body{margin:12mm}}</style></head><body>" +
+    "<h1>REHOBOTH GROUP — " + safe(title) + "</h1><p>Site : " + safe(remoteContext?.siteName || state.siteName) + " · Généré le " + new Date().toLocaleString("fr-FR") + "</p>" +
+    bodyHtml + "<footer>REHOBOTH GROUP · Discipline • Vision • Intégrité</footer><script>window.addEventListener(\"load\",()=>setTimeout(()=>window.print(),350));</script></body></html>");
+  printWindow.document.close();
+}
+
+function printInvoice(saleKey) {
+  const lines = state.sales.filter(sale => String(sale.remoteSaleId || sale.id) === String(saleKey));
+  if (!lines.length) { notify("Vente introuvable pour cette facture."); return; }
+  const sale = lines[0];
+  const currency = sale.currency || "USD";
+  const total = lines.reduce((sum, line) => sum + Number(line.total || 0), 0);
+  const rows = lines.map(line => "<tr><td>" + safe(line.productName) + "</td><td>" + Number(line.quantity || 0) + "</td><td>" + money(line.unitPrice, currency) + "</td><td>" + money(line.total, currency) + "</td></tr>").join("");
+  const body = "<h2>FACTURE COMMERCIALE</h2>" +
+    "<p><b>Référence de vente :</b> " + safe(sale.reference || sale.remoteSaleId || sale.id) + "</p>" +
+    "<p><b>Date :</b> " + safe(new Date(sale.date).toLocaleString("fr-FR")) + "</p>" +
+    "<p><b>Site :</b> " + safe(sale.site || remoteContext?.siteName || state.siteName) + "</p>" +
+    "<p><b>Filiale :</b> " + safe(sale.businessUnitName || "Non précisée") + "</p>" +
+    "<p><b>Client :</b> Non renseigné dans les données de vente disponibles</p>" +
+    "<table><thead><tr><th>Désignation</th><th>Qté</th><th>Prix unitaire</th><th>Total</th></tr></thead><tbody>" + rows + "</tbody></table>" +
+    "<h2>Total : " + money(total, currency) + "</h2>" +
+    "<div class=\"notice\"><b>Document commercial — non normalisé fiscalement.</b><br>Ce PDF est un justificatif interne. Il ne remplace pas une facture normalisée émise par un dispositif électronique fiscal (DEF/e-DEF) reconnu par la DGI. Il ne comporte ni code d’authentification fiscal ni QR DGI.</div>" +
+    "<p>Les mentions fiscales, NIF/RCCM, TVA et données client doivent être renseignées et vérifiées dans le dispositif fiscal homologué.</p>";
+  openPrintableDocument("Facture commerciale", body);
+}
+
+function printCurrentPage() {
+  const main = app.querySelector("main");
+  if (!main) { notify("Aucun document affiché à exporter."); return; }
+  openPrintableDocument("Rapport / document", main.innerHTML);
+}
+
 function render() {
   if (supabase && !authSession) {
     app.innerHTML = `
@@ -1107,6 +1113,9 @@ function render() {
 }
 
 app.addEventListener("click", event => {
+  const invoiceButton = event.target.closest("[data-invoice-id]");
+  if (invoiceButton) { printInvoice(invoiceButton.dataset.invoiceId); return; }
+  if (event.target.closest("#print-current")) { printCurrentPage(); return; }
   if (event.target.closest("#logout-btn") && supabase) {
     supabase.auth.signOut().then(({ error }) => {
       if (error) notify("Déconnexion impossible : " + error.message);
@@ -1173,6 +1182,11 @@ app.addEventListener("click", event => {
 });
 
 app.addEventListener("change", event => {
+  if (event.target.id === "report-date") {
+    reportDateFilter = event.target.value || new Date().toLocaleDateString("en-CA");
+    render();
+    return;
+  }
   if (event.target.name === "businessUnitId") {
     selectedBusinessUnitId = event.target.value;
   }
