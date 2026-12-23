@@ -17,6 +17,7 @@ let activePage = "dashboard";
 let remoteContext = null;
 let remoteStatus = "Connexion distante en attente.";
 let saleInProgress = false;
+let selectedBusinessUnitId = "";
 
 const app = document.getElementById("app");
 
@@ -178,6 +179,39 @@ async function loadRemoteContext() {
       throw new Error("Aucun site actif trouvé.");
     }
 
+    const { data: unitLinks, error: unitsError } = await supabase
+      .from("business_unit_sites")
+      .select(`
+        business_unit_id,
+        business_units (
+          id,
+          code,
+          name,
+          active
+        )
+      `)
+      .eq("organization_id", membership.organization_id)
+      .eq("site_id", selectedSite.id);
+
+    if (unitsError) throw unitsError;
+
+    const businessUnits = (unitLinks || [])
+      .map(link => link.business_units)
+      .filter(unit => unit && unit.active)
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    if (!businessUnits.length) {
+      throw new Error("Aucune filiale active associée à ce site.");
+    }
+
+    if (!businessUnits.some(
+      unit => unit.id === selectedBusinessUnitId
+    )) {
+      selectedBusinessUnitId =
+        businessUnits.find(unit => unit.code === "COMMERCE")?.id ||
+        businessUnits[0].id;
+    }
+
     const { data: products, error: productsError } = await supabase
       .from("products")
       .select(
@@ -190,9 +224,23 @@ async function loadRemoteContext() {
 
     const { data: sales, error: salesError } = await supabase
       .from("sales")
-      .select(
-        "id, reference, total_amount, status, created_at, currency, exchange_rate_cdf_per_unit, sale_items(product_id, quantity, unit_price, purchase_price, subtotal)"
-      )
+      .select(`
+        id,
+        reference,
+        total_amount,
+        status,
+        created_at,
+        currency,
+        exchange_rate_cdf_per_unit,
+        business_unit_id,
+        sale_items (
+          product_id,
+          quantity,
+          unit_price,
+          purchase_price,
+          subtotal
+        )
+      `)
       .eq("site_id", selectedSite.id)
       .order("created_at", { ascending: false })
       .limit(100);
@@ -220,6 +268,10 @@ async function loadRemoteContext() {
       remoteProducts.map(product => [product.id, product.name])
     );
 
+    const unitNames = new Map(
+      businessUnits.map(unit => [unit.id, unit.name])
+    );
+
     const remoteSales = (sales || [])
       .filter(sale => sale.status === "completed")
       .flatMap(sale =>
@@ -236,6 +288,9 @@ async function loadRemoteContext() {
           currency: sale.currency || "USD",
           exchangeRateCdfPerUnit:
             Number(sale.exchange_rate_cdf_per_unit) || null,
+          businessUnitId: sale.business_unit_id,
+          businessUnitName:
+            unitNames.get(sale.business_unit_id) || "Filiale",
           date: sale.created_at,
           site: selectedSite.name,
           remote: true
@@ -260,14 +315,15 @@ async function loadRemoteContext() {
       siteId: selectedSite.id,
       siteName: selectedSite.name,
       sites: sites || [],
+      businessUnits,
       products: products || [],
       sales: sales || []
     };
 
     persist();
-    remoteStatus = "Connecté et synchronisé à Supabase — " +
-      selectedSite.name;
 
+    remoteStatus =
+      "Connecté et synchronisé à Supabase — " + selectedSite.name;
   } catch (error) {
     remoteContext = null;
     remoteStatus = "Erreur de synchronisation : " + error.message;
@@ -278,12 +334,21 @@ async function loadRemoteContext() {
 }
 
 function currencyOptions(selected) {
-  return SUPPORTED_CURRENCIES.map(currency => `
-    <option value="${currency}"
+  return SUPPORTED_CURRENCIES.map(currency =>
+    `<option value="${currency}"
       ${selected === currency ? "selected" : ""}>
       ${currency} — ${currencyName(currency)}
-    </option>
-  `).join("");
+    </option>`
+  ).join("");
+}
+
+function businessUnitOptions(selected) {
+  return (remoteContext?.businessUnits || []).map(unit =>
+    `<option value="${safe(unit.id)}"
+      ${selected === unit.id ? "selected" : ""}>
+      ${safe(unit.name)}
+    </option>`
+  ).join("");
 }
 
 function header() {
@@ -304,6 +369,7 @@ function header() {
       ${[
         ["dashboard", "Accueil"],
         ["products", "Articles"],
+        ["stock", "Stock"],
         ["sales", "Ventes"],
         ["reports", "Rapports"],
         ["settings", "Paramètres"]
@@ -346,6 +412,7 @@ function dashboard() {
       ${remoteContext ? `
         <p><b>Organisation :</b> REHOBOTH GROUP</p>
         <p><b>Votre rôle :</b> ${safe(remoteContext.role)}</p>
+        <p><b>Filiales associées :</b> ${remoteContext.businessUnits.length}</p>
         <p><b>Articles Supabase :</b> ${remoteContext.products.length}</p>
         <p><b>Ventes Supabase :</b> ${remoteContext.sales.length}</p>
       ` : ""}
@@ -395,7 +462,8 @@ function productsPage() {
     <section>
       <h2>Enregistrer un article</h2>
 
-      <p>Les nouveaux articles créés ici restent locaux. Leur création dans Supabase sera intégrée dans une prochaine étape.</p>
+      <p>Les nouveaux articles créés ici restent locaux.
+      Leur création dans Supabase sera intégrée dans une prochaine étape.</p>
 
       <form id="product-form">
         <label>Nom de l'article</label>
@@ -456,6 +524,66 @@ function productsPage() {
   `;
 }
 
+function stockPage() {
+  const remoteProducts = state.products.filter(product => product.remote);
+  const localProducts = state.products.filter(product => !product.remote);
+
+  const totalStock = remoteProducts.reduce(
+    (sum, product) => sum + Number(product.stock || 0), 0
+  );
+
+  const lowStock = remoteProducts.filter(
+    product => product.stock <= product.minStock
+  );
+
+  return `
+    <section>
+      <h2>Gestion du stock</h2>
+      <p><b>Site :</b> ${safe(state.siteName)}</p>
+      <p><b>Articles synchronisés :</b> ${remoteProducts.length}</p>
+      <p><b>Quantité totale disponible :</b> ${totalStock}</p>
+      <p><b>Articles en alerte :</b> ${lowStock.length}</p>
+    </section>
+
+    <section>
+      <h2>Stock par article</h2>
+      ${remoteProducts.map(product => `
+        <div style="border-bottom:1px solid #ddd;padding:12px 0">
+          <b>${safe(product.name)}</b>
+          <p>Quantité disponible : <b>${product.stock}</b></p>
+          <p>Prix d'achat : ${money(product.purchasePrice, product.currency)}</p>
+          <p>Prix de vente : ${money(product.salePrice, product.currency)}</p>
+          <p>Marge unitaire :
+            ${money(product.salePrice - product.purchasePrice, product.currency)}
+          </p>
+          <p>
+            État :
+            ${product.stock <= product.minStock
+              ? '<span style="color:#c0392b">Stock faible</span>'
+              : '<span style="color:green">Stock disponible</span>'}
+          </p>
+        </div>
+      `).join("") || "<p>Aucun article synchronisé.</p>"}
+    </section>
+
+    <section>
+      <h2>Articles locaux non synchronisés</h2>
+      ${localProducts.map(product => `
+        <p>${safe(product.name)} : ${product.stock} unité(s)</p>
+      `).join("") || "<p>Aucun article local.</p>"}
+    </section>
+
+    <section>
+      <h2>Alertes de stock</h2>
+      ${lowStock.map(product => `
+        <p style="color:#c0392b">
+          ⚠ ${safe(product.name)} — ${product.stock} restant(s)
+        </p>
+      `).join("") || "<p>Aucune alerte.</p>"}
+    </section>
+  `;
+}
+
 function salesPage() {
   const remoteProducts = state.products.filter(
     product => product.remote && Number(product.stock) > 0
@@ -471,6 +599,16 @@ function salesPage() {
       }
 
       <form id="sale-form">
+        <label>Filiale concernée</label>
+        <select name="businessUnitId" required>
+          <option value="">Sélectionner une filiale</option>
+          ${businessUnitOptions(selectedBusinessUnitId)}
+        </select>
+
+        <label>Site de vente</label>
+        <input value="${safe(remoteContext?.siteName || state.siteName)}"
+          disabled>
+
         <label>Choisir un article synchronisé</label>
         <select name="productId" required>
           <option value="">Sélectionner un article</option>
@@ -502,6 +640,7 @@ function salesPage() {
           <div style="border-bottom:1px solid #ddd;padding:12px 0">
             <b>${safe(sale.productName)}</b>
             <p>Référence : ${safe(sale.reference || "")}</p>
+            <p>Filiale : ${safe(sale.businessUnitName || "Non précisée")}</p>
             <p>Quantité : ${sale.quantity}</p>
             <p>Total : ${money(sale.total, currency)}</p>
             <p>Devise : ${currency}</p>
@@ -549,10 +688,16 @@ function reportsPage() {
     ).value;
   });
 
+  const salesByUnit = {};
+
+  state.sales.forEach(sale => {
+    const unit = sale.businessUnitName || "Filiale non précisée";
+    salesByUnit[unit] = (salesByUnit[unit] || 0) + Number(sale.total || 0);
+  });
+
   return `
     <section>
       <h2>Rapport commercial par devise</h2>
-
       ${Object.entries(totals).map(([currency, amount]) => `
         <p>${currency} : <b>${money(amount, currency)}</b></p>
       `).join("") || "<p>Aucune transaction.</p>"}
@@ -572,6 +717,13 @@ function reportsPage() {
         Les conversions des anciennes opérations sans taux enregistré
         sont indicatives et non des valeurs historiques certifiées.
       </small>
+    </section>
+
+    <section>
+      <h2>Chiffre d'affaires par filiale</h2>
+      ${Object.entries(salesByUnit).map(([unit, amount]) => `
+        <p>${safe(unit)} : <b>${money(amount, currentCurrency())}</b></p>
+      `).join("") || "<p>Aucune vente.</p>"}
     </section>
 
     <section>
@@ -680,6 +832,7 @@ function render() {
   const pages = {
     dashboard,
     products: productsPage,
+    stock: stockPage,
     sales: salesPage,
     reports: reportsPage,
     settings: settingsPage
@@ -763,6 +916,12 @@ app.addEventListener("click", event => {
   }
 });
 
+app.addEventListener("change", event => {
+  if (event.target.name === "businessUnitId") {
+    selectedBusinessUnitId = event.target.value;
+  }
+});
+
 app.addEventListener("submit", async event => {
   event.preventDefault();
 
@@ -842,11 +1001,21 @@ app.addEventListener("submit", async event => {
     }
 
     const productId = String(data.get("productId") || "");
+    const businessUnitId = String(data.get("businessUnitId") || "");
     const quantity = Number(data.get("quantity"));
+
+    const businessUnit = remoteContext.businessUnits.find(
+      unit => unit.id === businessUnitId
+    );
 
     const product = state.products.find(
       item => item.id === productId && item.remote
     );
+
+    if (!businessUnit) {
+      notify("Sélectionnez une filiale valide.");
+      return;
+    }
 
     if (
       !product ||
@@ -890,6 +1059,7 @@ app.addEventListener("submit", async event => {
         "register_sale_v2",
         {
           p_site_id: remoteContext.siteId,
+          p_business_unit_id: businessUnitId,
           p_reference: reference,
           p_items: [{
             product_id: product.id,
@@ -910,8 +1080,10 @@ app.addEventListener("submit", async event => {
 
       await loadRemoteContext();
 
-      notify("Vente enregistrée et stock synchronisé. Référence : " + reference);
-
+      notify(
+        "Vente enregistrée pour " + businessUnit.name +
+        ". Stock synchronisé. Référence : " + reference
+      );
     } catch (error) {
       console.error("Erreur enregistrement vente :", error);
       notify("Vente non confirmée : " + error.message);
