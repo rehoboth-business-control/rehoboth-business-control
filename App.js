@@ -558,6 +558,27 @@ function stockPage() {
     </section>
 
     <section>
+      <h2>Enregistrer un mouvement de stock</h2>
+      ${remoteContext ? `
+      <form id="stock-movement-form">
+        <label>Article</label>
+        <select name="productId" required><option value="">Choisir un article</option>
+          ${remoteProducts.map(p => `<option value="${safe(p.id)}">${safe(p.name)} — ${p.stock} disponible(s)</option>`).join("")}
+        </select>
+        <label>Type de mouvement</label>
+        <select name="movementType" required>
+          <option value="entry">Entrée / approvisionnement</option>
+          <option value="exit">Sortie / prélèvement</option>
+          <option value="return">Retour</option>
+        </select>
+        <label>Quantité</label><input name="quantity" type="number" min="0.001" step="any" required>
+        <label>Unité (UUID facultatif)</label><input name="unitId" placeholder="Laisser vide si non applicable">
+        <label>Motif / référence</label><input name="notes" maxlength="500">
+        <button type="submit">Enregistrer le mouvement</button>
+      </form>` : "<p>Connexion Supabase requise.</p>"}
+    </section>
+
+    <section>
       <h2>Stock par article</h2>
       ${remoteProducts.map(product => `
         <div style="border-bottom:1px solid #ddd;padding:12px 0">
@@ -1005,6 +1026,32 @@ app.addEventListener("submit", async event => {
     persist();
     render();
     notify("Article enregistré localement.");
+    return;
+  }
+
+  if (form.id === "stock-movement-form") {
+    if (!remoteContext || !supabase || !authSession) { notify("Connexion à Supabase nécessaire."); return; }
+    const productId = String(data.get("productId") || "");
+    const movementType = String(data.get("movementType") || "");
+    const quantity = Number(data.get("quantity"));
+    if (!remoteContext.products.some(p => p.id === productId) || !["entry","exit","return"].includes(movementType) || !Number.isFinite(quantity) || quantity <= 0) {
+      notify("Vérifiez l'article, le type et la quantité."); return;
+    }
+    try {
+      const { data: movementId, error } = await supabase.rpc("apply_stock_movement", {
+        p_site_id: remoteContext.siteId,
+        p_product_id: productId,
+        p_quantity: quantity,
+        p_movement_type: movementType,
+        p_unit_id: String(data.get("unitId") || "").trim() || null,
+        p_notes: String(data.get("notes") || "").trim() || null
+      });
+      if (error) throw error;
+      if (!movementId) throw new Error("Identifiant de mouvement absent.");
+      await loadRemoteContext();
+      activePage = "stock"; render();
+      notify("Mouvement de stock enregistré et stock actualisé.");
+    } catch (error) { notify("Mouvement refusé : " + error.message); }
     return;
   }
 
