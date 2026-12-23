@@ -19,6 +19,7 @@ let remoteStatus = "Connexion distante en attente.";
 let saleInProgress = false;
 let selectedBusinessUnitId = "";
 
+const APP_VERSION = "2026.12.23.2";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -144,7 +145,8 @@ async function loadRemoteContext() {
     return;
   }
 
-  remoteStatus = "Synchronisation en cours...";
+  remoteStatus = "Synchronisation en cours — version " + APP_VERSION;
+  console.info("REHOBOTH BUSINESS CONTROL", APP_VERSION);
   render();
 
   try {
@@ -179,26 +181,36 @@ async function loadRemoteContext() {
       throw new Error("Aucun site actif trouvé.");
     }
 
-    const { data: unitLinks, error: unitsError } = await supabase
+    // Chargement en deux requêtes : évite toute dépendance à la
+    // détection automatique d'une relation FK composée par PostgREST.
+    const { data: unitLinks, error: unitLinksError } = await supabase
       .from("business_unit_sites")
-      .select(`
-        business_unit_id,
-        business_units (
-          id,
-          code,
-          name,
-          active
-        )
-      `)
+      .select("business_unit_id")
       .eq("organization_id", membership.organization_id)
       .eq("site_id", selectedSite.id);
 
+    if (unitLinksError) throw unitLinksError;
+
+    const unitIds = [...new Set(
+      (unitLinks || []).map(link => link.business_unit_id).filter(Boolean)
+    )];
+
+    if (!unitIds.length) {
+      throw new Error("Aucune filiale associée à ce site dans business_unit_sites.");
+    }
+
+    const { data: unitsData, error: unitsError } = await supabase
+      .from("business_units")
+      .select("id, code, name, active")
+      .eq("organization_id", membership.organization_id)
+      .in("id", unitIds)
+      .eq("active", true);
+
     if (unitsError) throw unitsError;
 
-    const businessUnits = (unitLinks || [])
-      .map(link => link.business_units)
+    const businessUnits = (unitsData || [])
       .filter(unit => unit && unit.active)
-      .sort((a, b) => a.name.localeCompare(b.name));
+      .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
 
     if (!businessUnits.length) {
       throw new Error("Aucune filiale active associée à ce site.");
