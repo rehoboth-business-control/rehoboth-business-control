@@ -5,7 +5,7 @@ import {
   exportData,
   importData,
   SUPPORTED_CURRENCIES
-} from "./db.js";
+} from "./db.js?v=20261223-10";
 
 const SUPABASE_URL = "https://jwhpzqggmyojenffxsgj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iVWPQiYi187MqC931drdGA_744CkoOW";
@@ -20,7 +20,7 @@ let saleInProgress = false;
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.8";
+const APP_VERSION = "2026.12.23.10";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
