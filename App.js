@@ -23,7 +23,7 @@ let reportDateFilter = reportDateNow.getFullYear() + '-' + String(reportDateNow.
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
 
-const APP_VERSION = "2026.12.23.12";
+const APP_VERSION = "2026.12.23.13";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -811,7 +811,6 @@ function reportsPage() {
       <p><b>Sites actifs accessibles :</b> ${remoteContext?.sites?.length || 1}</p><p><b>Ventes consolidées chargées :</b> ${reportRows.length}</p>
       <p><b>Transactions du jour :</b> ${dailyRows.length}</p>
       ${Object.entries(dailyTotals).map(([currency, amount]) => `<p>Ventes du jour — ${currency} : <b>${money(amount, currency)}</b></p>`).join("") || "<p>Aucune vente pour cette date.</p>"}
-      <button type="button" id="print-current" class="secondary-btn">Imprimer / enregistrer ce rapport en PDF</button>
     </section>
     <section><h2>Rapport commercial par devise</h2>
       ${Object.entries(totals).map(([currency, amount]) => `<p>${currency} : <b>${money(amount, currency)}</b></p>`).join("") || "<p>Aucune transaction.</p>"}
@@ -1145,6 +1144,7 @@ function render() {
   app.innerHTML = `
     ${header()}
     <main>
+      ${activePage !== "dashboard" && activePage !== "settings" ? '<div class="document-toolbar"><button type="button" id="print-current" class="secondary-btn">Imprimer / enregistrer le document en PDF</button></div>' : ""}
       ${pages[activePage]()}
     </main>
     <footer>
