@@ -24,7 +24,7 @@ let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], accounts: [], journals: [], fiscalYears: [], accountingEntries: [], accountingLines: [], errors: [] };
 let selectedFiscalYearId = "";
 
-const APP_VERSION = "2026.12.23.16";
+const APP_VERSION = "2026.12.23.17";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -317,9 +317,9 @@ async function loadRemoteContext() {
 
     // Comptabilité SYSCOHADA : plan commun, journaux/exercices/écritures par filiale.
     const accountingQueries = await Promise.all([
-      supabase.from("accounts").select("id, account_number, account_name, account_class, parent_account_id, is_detail, is_active").eq("organization_id", membership.organization_id).eq("is_active", true).order("account_number", { ascending: true }),
-      supabase.from("journals").select("id, code, name, journal_type, business_unit_id").eq("organization_id", membership.organization_id).eq("business_unit_id", selectedBusinessUnitId).order("code", { ascending: true }),
-      supabase.from("fiscal_years").select("id, name, start_date, end_date, status, business_unit_id").eq("organization_id", membership.organization_id).eq("business_unit_id", selectedBusinessUnitId).order("start_date", { ascending: false })
+      supabase.from("accounting_accounts").select("id, account_number, account_name, account_class, parent_account_id, is_detail, is_active").eq("organization_id", membership.organization_id).eq("is_active", true).order("account_number", { ascending: true }),
+      supabase.from("accounting_journals").select("id, code, name, journal_type, business_unit_id").eq("organization_id", membership.organization_id).eq("business_unit_id", selectedBusinessUnitId).order("code", { ascending: true }),
+      supabase.from("accounting_fiscal_years").select("id, name, start_date, end_date, status, business_unit_id").eq("organization_id", membership.organization_id).eq("business_unit_id", selectedBusinessUnitId).order("start_date", { ascending: false })
     ]);
     ["accounts", "journals", "fiscalYears"].forEach((key, index) => {
       const result = accountingQueries[index];
@@ -331,7 +331,7 @@ async function loadRemoteContext() {
     const fetchedEntries = [];
     let accountingOffset = 0;
     while (true) {
-      const page = await supabase.from("entries")
+      const page = await supabase.from("accounting_entries")
         .select("id, fiscal_year_id, journal_id, entry_number, entry_date, description, reference, status, business_unit_id")
         .eq("organization_id", membership.organization_id)
         .eq("business_unit_id", selectedBusinessUnitId)
@@ -349,7 +349,7 @@ async function loadRemoteContext() {
     const fetchedLines = [];
     const entryIds = fetchedEntries.map(entry => entry.id);
     for (let i = 0; i < entryIds.length; i += 200) {
-      const page = await supabase.from("entry_lines")
+      const page = await supabase.from("accounting_entry_lines")
         .select("id, entry_id, account_id, description, debit, credit, organization_id")
         .eq("organization_id", membership.organization_id)
         .in("entry_id", entryIds.slice(i, i + 200));
