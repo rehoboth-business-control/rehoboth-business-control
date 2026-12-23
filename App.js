@@ -829,9 +829,6 @@ function treasuryPage() {
       String(moduleValue(row, ["transaction_type", "type", "direction"], "")).toLowerCase()
     )
   );
-  const sumAmount = rows => rows.reduce((sum, row) =>
-    sum + Number(moduleValue(row, ["amount", "total_amount", "value"], 0) || 0), 0
-  );
   const errors = (moduleData.errors || []).filter(message =>
     message.startsWith("cash_registers") || message.startsWith("cash_transactions")
   );
@@ -843,8 +840,8 @@ function treasuryPage() {
       <div class="module-stats">
         <article><small>Caisses accessibles</small><h3>${registers.length}</h3></article>
         <article><small>Mouvements chargés</small><h3>${transactions.length}</h3></article>
-        <article><small>Entrées identifiées</small><h3>${money(sumAmount(incoming), currentCurrency())}</h3></article>
-        <article><small>Sorties identifiées</small><h3>${money(sumAmount(outgoing), currentCurrency())}</h3></article>
+        <article><small>Entrées identifiées</small><h3>${incoming.length}</h3></article>
+        <article><small>Sorties identifiées</small><h3>${outgoing.length}</h3></article>
       </div>
       <p><b>Site :</b> ${safe(remoteContext?.siteName || state.siteName)}</p>
       ${!remoteContext ? "<p class='error-text'>Connexion Supabase nécessaire pour consulter la trésorerie.</p>" : ""}
