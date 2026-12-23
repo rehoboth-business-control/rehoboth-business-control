@@ -6,7 +6,9 @@
   <meta name="theme-color" content="#101b35">
   <meta name="description" content="Gestion commerciale REHOBOTH GROUP">
   <title>REHOBOTH BUSINESS CONTROL</title>
-  <link rel="manifest" href="./manifest.json?v=20261223-8">\n  <link rel="icon" type="image/svg+xml" href="./rehoboth-logo.svg?v=20261223-8">\n  <link rel="apple-touch-icon" href="./rehoboth-logo.svg?v=20261223-8">
+  <link rel="manifest" href="./manifest.json?v=20261223-8">
+  <link rel="icon" type="image/svg+xml" href="./rehoboth-logo.svg?v=20261223-8">
+  <link rel="apple-touch-icon" href="./rehoboth-logo.svg?v=20261223-8">
   <link rel="stylesheet" href="./style.css?v=20261223-8">
 </head>
 <body>
@@ -45,6 +47,19 @@
       });
     }
   </script>
-  <script type="module" src="./App.js?v=20261223-8"></script>
+  <script>
+    window.setTimeout(() => {
+      const status = document.getElementById("app-status");
+      if (status && status.textContent.includes("Initialisation")) {
+        status.textContent = "Le module principal ne répond pas. Vérifiez la connexion Internet puis actualisez. Vos données locales ne sont pas effacées.";
+        status.style.color = "#b42318";
+      }
+    }, 10000);
+    window.addEventListener("error", event => {
+      const status = document.getElementById("app-status");
+      if (status) status.textContent = "Erreur de chargement : " + (event.message || "module indisponible");
+    });
+  </script>
+  <script type="module" src="./App.js?v=20261223-9" onerror="document.getElementById('app-status').textContent='Impossible de charger App.js. Vérifiez la publication GitHub Pages.'"></script>
 </body>
 </html>
