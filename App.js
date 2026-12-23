@@ -21,7 +21,8 @@ let consolidatedSales = [];
 const reportDateNow = new Date();
 let reportDateFilter = reportDateNow.getFullYear() + '-' + String(reportDateNow.getMonth()+1).padStart(2,'0') + '-' + String(reportDateNow.getDate()).padStart(2,'0');
 let selectedBusinessUnitId = "";
-let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], errors: [] };
+let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], accounts: [], journals: [], fiscalYears: [], accountingEntries: [], accountingLines: [], errors: [] };
+let selectedFiscalYearId = "";
 
 const APP_VERSION = "2026.12.23.15";
 const app = document.getElementById("app");
@@ -312,6 +313,52 @@ async function loadRemoteContext() {
       if (result.error) {
         moduleData.errors.push(result.table + " : " + result.error.message);
       }
+    }
+
+    // Comptabilité SYSCOHADA : plan commun, journaux/exercices/écritures par filiale.
+    const accountingQueries = await Promise.all([
+      supabase.from("accounts").select("id, account_number, account_name, account_class, parent_account_id, is_detail, is_active").eq("organization_id", membership.organization_id).eq("is_active", true).order("account_number", { ascending: true }),
+      supabase.from("journals").select("id, code, name, journal_type, business_unit_id").eq("organization_id", membership.organization_id).eq("business_unit_id", selectedBusinessUnitId).order("code", { ascending: true }),
+      supabase.from("fiscal_years").select("id, name, start_date, end_date, status, business_unit_id").eq("organization_id", membership.organization_id).eq("business_unit_id", selectedBusinessUnitId).order("start_date", { ascending: false })
+    ]);
+    ["accounts", "journals", "fiscalYears"].forEach((key, index) => {
+      const result = accountingQueries[index];
+      moduleData[key] = result.data || [];
+      if (result.error) moduleData.errors.push(key + " : " + result.error.message);
+    });
+
+    // Pagination des écritures validées pour éviter une balance tronquée.
+    const fetchedEntries = [];
+    let accountingOffset = 0;
+    while (true) {
+      const page = await supabase.from("entries")
+        .select("id, fiscal_year_id, journal_id, entry_number, entry_date, description, reference, status, business_unit_id")
+        .eq("organization_id", membership.organization_id)
+        .eq("business_unit_id", selectedBusinessUnitId)
+        .eq("status", "posted")
+        .order("entry_date", { ascending: true })
+        .order("entry_number", { ascending: true })
+        .range(accountingOffset, accountingOffset + 499);
+      if (page.error) { moduleData.errors.push("entries : " + page.error.message); break; }
+      fetchedEntries.push(...(page.data || []));
+      if (!page.data || page.data.length < 500) break;
+      accountingOffset += 500;
+    }
+    moduleData.accountingEntries = fetchedEntries;
+
+    const fetchedLines = [];
+    const entryIds = fetchedEntries.map(entry => entry.id);
+    for (let i = 0; i < entryIds.length; i += 200) {
+      const page = await supabase.from("entry_lines")
+        .select("id, entry_id, account_id, description, debit, credit, organization_id")
+        .eq("organization_id", membership.organization_id)
+        .in("entry_id", entryIds.slice(i, i + 200));
+      if (page.error) { moduleData.errors.push("entry_lines : " + page.error.message); continue; }
+      fetchedLines.push(...(page.data || []));
+    }
+    moduleData.accountingLines = fetchedLines;
+    if (!selectedFiscalYearId || !moduleData.fiscalYears.some(year => year.id === selectedFiscalYearId)) {
+      selectedFiscalYearId = moduleData.fiscalYears.find(year => year.status === "open")?.id || moduleData.fiscalYears[0]?.id || "";
     }
 
     const remoteProducts = (products || []).map(product => {
@@ -1011,7 +1058,76 @@ function requisitionsPage() {
 }
 
 function accountingPage() {
-  return '<section><h2>Comptabilité générale — SYSCOHADA révisé</h2><p>Organisation : REHOBOTH GROUP. Comptabilité par filiale avec consolidation centrale.</p><p>Cette rubrique est en cours de raccordement sécurisé aux tables accounting_accounts, accounting_journals, accounting_fiscal_years, accounting_entries et accounting_entry_lines.</p><p>Aucune écriture ne sera créée, modifiée ou validée automatiquement sans utiliser les procédures sécurisées prévues dans Supabase.</p></section><section><h2>Modules comptables</h2><p>Plan comptable SYSCOHADA</p><p>Journaux comptables</p><p>Exercices comptables</p><p>Écritures au journal (débit / crédit)</p><p>Grand livre et balance</p><p>États financiers</p></section>';
+  const accounts = moduleData.accounts || [];
+  const journals = moduleData.journals || [];
+  const years = moduleData.fiscalYears || [];
+  const entries = (moduleData.accountingEntries || []).filter(e => e.fiscal_year_id === selectedFiscalYearId);
+  const lines = moduleData.accountingLines || [];
+  const accountMap = new Map(accounts.map(a => [a.id, a]));
+  const journalMap = new Map(journals.map(j => [j.id, j]));
+  const year = years.find(y => y.id === selectedFiscalYearId);
+  const ids = new Set(entries.map(e => e.id));
+  const yearLines = lines.filter(l => ids.has(l.entry_id));
+  const totals = new Map();
+  let totalDebit = 0, totalCredit = 0, unbalanced = 0;
+  entries.forEach(e => {
+    const ls = yearLines.filter(l => l.entry_id === e.id);
+    const d = ls.reduce((s,l) => s + Number(l.debit || 0), 0);
+    const c = ls.reduce((s,l) => s + Number(l.credit || 0), 0);
+    totalDebit += d; totalCredit += c;
+    if (Math.abs(d-c) > 0.0001) unbalanced++;
+  });
+  yearLines.forEach(l => {
+    const a = accountMap.get(l.account_id);
+    if (!a) return;
+    const t = totals.get(a.id) || { account:a, debit:0, credit:0 };
+    t.debit += Number(l.debit || 0); t.credit += Number(l.credit || 0);
+    totals.set(a.id,t);
+  });
+  const fmt = v => money(Number(v || 0), "CDF");
+  const rows = [...totals.values()].sort((a,b) => String(a.account.account_number).localeCompare(String(b.account.account_number), "fr", {numeric:true}));
+  const trialDebit = rows.reduce((s,r) => s + Math.max(r.debit-r.credit,0),0);
+  const trialCredit = rows.reduce((s,r) => s + Math.max(r.credit-r.debit,0),0);
+  const classes = {};
+  rows.forEach(r => {
+    const cls = String(r.account.account_class || r.account.account_number || "").charAt(0);
+    classes[cls] ||= {debit:0,credit:0};
+    classes[cls].debit += r.debit; classes[cls].credit += r.credit;
+  });
+  const classRows = [1,2,3,4,5,6,7,8,9].map(n => {
+    const v = classes[String(n)] || {debit:0,credit:0};
+    return "<tr><td>Classe " + n + "</td><td>" + fmt(v.debit) + "</td><td>" + fmt(v.credit) + "</td><td>" + fmt(v.credit-v.debit) + "</td></tr>";
+  }).join("");
+  const journalRows = entries.map(e => {
+    const ls = yearLines.filter(l => l.entry_id === e.id);
+    const d = ls.reduce((s,l) => s + Number(l.debit || 0),0);
+    const c = ls.reduce((s,l) => s + Number(l.credit || 0),0);
+    const j = journalMap.get(e.journal_id);
+    return "<tr><td>" + safe(moduleDate(e.entry_date)) + "</td><td>" + safe(j?.code || "—") + "</td><td>" + safe(e.entry_number || "—") + "</td><td>" + safe(e.reference || e.description || "—") + "</td><td>" + fmt(d) + "</td><td>" + fmt(c) + "</td><td>" + (Math.abs(d-c)<=0.0001 ? "Équilibrée" : "Écart") + "</td></tr>";
+  }).join("");
+  const ledgerRows = rows.map(r => {
+    const bal = r.debit-r.credit;
+    return "<tr><td>" + safe(r.account.account_number) + "</td><td>" + safe(r.account.account_name) + "</td><td>" + fmt(r.debit) + "</td><td>" + fmt(r.credit) + "</td><td>" + fmt(Math.max(bal,0)) + "</td><td>" + fmt(Math.max(-bal,0)) + "</td></tr>";
+  }).join("");
+  const selectedErrors = (moduleData.errors || []).filter(m => /^(accounts|journals|fiscalYears|entries|entry_lines)/.test(m));
+  const classNet = [1,2,3,4,5].reduce((s,n) => s + ((classes[String(n)]?.credit || 0)-(classes[String(n)]?.debit || 0)),0);
+  const incomeNet = [6,7,8].reduce((s,n) => s + ((classes[String(n)]?.credit || 0)-(classes[String(n)]?.debit || 0)),0);
+  return "<section><h2>Comptabilité générale — SYSCOHADA révisé</h2>" +
+    "<p>Plan comptable commun REHOBOTH GROUP ; journaux, exercices et écritures par filiale.</p>" +
+    "<p><b>Filiale :</b> " + safe(remoteContext?.businessUnits?.find(u => u.id === selectedBusinessUnitId)?.name || "Non déterminée") + "</p>" +
+    (!remoteContext ? "<p class='error-text'>Connexion Supabase requise. Aucun état fictif n'est affiché.</p>" : "") +
+    "<label for='accounting-fiscal-year'>Exercice comptable</label><select id='accounting-fiscal-year'><option value=''>Choisir un exercice</option>" +
+    years.map(y => "<option value='" + safe(y.id) + "' " + (y.id===selectedFiscalYearId ? "selected" : "") + ">" + safe(y.name) + " (" + safe(y.start_date) + " — " + safe(y.end_date) + ") · " + safe(y.status) + "</option>").join("") +
+    "</select>" + (year ? "<p><b>Statut :</b> " + safe(year.status) + " · <b>Période :</b> " + safe(year.start_date) + " au " + safe(year.end_date) + "</p>" : "") +
+    "<div class='module-stats'><article><small>Écritures validées</small><h3>" + entries.length + "</h3></article><article><small>Lignes</small><h3>" + yearLines.length + "</h3></article><article><small>Total débit</small><h3>" + fmt(totalDebit) + "</h3></article><article><small>Total crédit</small><h3>" + fmt(totalCredit) + "</h3></article></div>" +
+    "<p><b>Écritures non équilibrées :</b> " + unbalanced + "</p>" + selectedErrors.map(m => "<p class='error-text'>" + safe(m) + "</p>").join("") +
+    (!years.length ? "<p>Aucun exercice accessible pour cette filiale.</p>" : "") +
+    (years.length && !year ? "<p>Sélectionnez un exercice.</p>" : "") + "</section>" +
+    (year ? "<section><h2>Journaux comptables</h2><p>Écritures au statut <b>posted</b> uniquement.</p><table><thead><tr><th>Date</th><th>Journal</th><th>N° pièce</th><th>Libellé / référence</th><th>Débit</th><th>Crédit</th><th>Contrôle</th></tr></thead><tbody>" + (journalRows || "<tr><td colspan='7'>Aucune écriture validée.</td></tr>") + "</tbody></table></section>" +
+    "<section><h2>Grand livre général</h2><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Débit</th><th>Crédit</th><th>Solde débiteur</th><th>Solde créditeur</th></tr></thead><tbody>" + (ledgerRows || "<tr><td colspan='6'>Aucun mouvement.</td></tr>") + "</tbody></table></section>" +
+    "<section><h2>Balance générale</h2><table><thead><tr><th>Compte</th><th>Intitulé</th><th>Débit</th><th>Crédit</th><th>Solde débiteur</th><th>Solde créditeur</th></tr></thead><tbody>" + (ledgerRows || "<tr><td colspan='6'>Aucune ligne.</td></tr>") + "</tbody><tfoot><tr><th colspan='2'>Totaux</th><th>" + fmt(totalDebit) + "</th><th>" + fmt(totalCredit) + "</th><th>" + fmt(trialDebit) + "</th><th>" + fmt(trialCredit) + "</th></tr></tfoot></table><p><b>Équilibre :</b> " + (Math.abs(totalDebit-totalCredit)<=0.0001 ? "Oui" : "Non — écart à analyser") + "</p></section>" +
+    "<section><h2>États de synthèse — contrôle par classes</h2><p>Calculés sur les seules écritures validées. Les états normalisés complets nécessitent encore le paramétrage détaillé des rubriques SYSCOHADA.</p><table><thead><tr><th>Classe</th><th>Débit</th><th>Crédit</th><th>Solde net</th></tr></thead><tbody>" + classRows + "</tbody></table><p><b>Classes 1 à 5 — solde net :</b> " + fmt(classNet) + "</p><p><b>Classes 6 à 8 — solde net :</b> " + fmt(incomeNet) + "</p></section>" : "") +
+    "<section><h2>Plan comptable et journaux</h2><p>Comptes actifs : <b>" + accounts.length + "</b> · Journaux : <b>" + journals.length + "</b> · Exercices : <b>" + years.length + "</b></p><p>Aucune écriture n'est créée, modifiée ou validée depuis ces états.</p></section>";
 }
 function settingsPage() {
   return `
@@ -1243,6 +1359,10 @@ app.addEventListener("change", event => {
   }
   if (event.target.name === "businessUnitId") {
     selectedBusinessUnitId = event.target.value;
+  }
+  if (event.target.id === "accounting-fiscal-year") {
+    selectedFiscalYearId = event.target.value;
+    render();
   }
 });
 
