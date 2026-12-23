@@ -37,7 +37,7 @@
       window.addEventListener("load", async () => {
         try {
           const registration = await navigator.serviceWorker.register(
-            "./service-worker.js?v=20261223-15",
+            "./service-worker.js?v=20261223-16",
             { updateViaCache: "none" }
           );
           await registration.update();
@@ -60,6 +60,6 @@
       if (status) status.textContent = "Erreur de chargement : " + (event.message || "module indisponible");
     });
   </script>
-  <script type="module" src="./App.js?v=20261223-15" onerror="document.getElementById('app-status').textContent='Impossible de charger App.js. Vérifiez la publication GitHub Pages.'"></script>
+  <script type="module" src="./App.js?v=20261223-16" onerror="document.getElementById('app-status').textContent='Impossible de charger App.js. Vérifiez la publication GitHub Pages.'"></script>
 </body>
 </html>
