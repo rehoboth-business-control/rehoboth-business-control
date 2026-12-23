@@ -366,8 +366,7 @@ function businessUnitOptions(selected) {
 function header() {
   return `
     <header>
-      <h1>REHOBOTH GROUP</h1>
-      <p>BUSINESS CONTROL</p>
+      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-3" alt="REHOBOTH GROUP"></div>
       <small>${safe(state.siteName)}</small>
       <p style="font-size:12px;color:#d5a642">
         ${safe(remoteStatus)}
@@ -382,6 +381,7 @@ function header() {
         ["dashboard", "Accueil"],
         ["products", "Articles"],
         ["stock", "Stock"],
+        ["accounting", "Comptabilité"],
         ["sales", "Ventes"],
         ["reports", "Rapports"],
         ["settings", "Paramètres"]
@@ -750,6 +750,9 @@ function reportsPage() {
   `;
 }
 
+function accountingPage() {
+  return '<section><h2>Comptabilité générale — SYSCOHADA révisé</h2><p>Organisation : REHOBOTH GROUP. Comptabilité par filiale avec consolidation centrale.</p><p>Cette rubrique est en cours de raccordement sécurisé aux tables accounting_accounts, accounting_journals, accounting_fiscal_years, accounting_entries et accounting_entry_lines.</p><p>Aucune écriture ne sera créée, modifiée ou validée automatiquement sans utiliser les procédures sécurisées prévues dans Supabase.</p></section><section><h2>Modules comptables</h2><p>Plan comptable SYSCOHADA</p><p>Journaux comptables</p><p>Exercices comptables</p><p>Écritures au journal (débit / crédit)</p><p>Grand livre et balance</p><p>États financiers</p></section>';
+}
 function settingsPage() {
   return `
     <section>
@@ -845,6 +848,7 @@ function render() {
     dashboard,
     products: productsPage,
     stock: stockPage,
+    accounting: accountingPage,
     sales: salesPage,
     reports: reportsPage,
     settings: settingsPage
