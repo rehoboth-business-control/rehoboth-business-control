@@ -579,6 +579,7 @@ async function loadRemoteContext() {
     remoteStatus =
       "Connecté et synchronisé à Supabase — " + selectedSite.name;
     saveOfflineSnapshot();
+    await flushTeamChatOutbox();
   } catch (error) {
     remoteStatus = remoteContext
       ? "Hors connexion — dernière copie locale disponible. Opérations serveur suspendues."
