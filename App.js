@@ -6,7 +6,7 @@ import {
   exportData,
   importData,
   SUPPORTED_CURRENCIES
-} from "./db.js?v=20261224-19";
+} from "./db.js?v=20261224-20";
 
 const SUPABASE_URL = "https://jwhpzqggmyojenffxsgj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iVWPQiYi187MqC931drdGA_744CkoOW";
@@ -113,7 +113,7 @@ function saveOfflineSnapshot() {
   }
 }
 
-const APP_VERSION = "2026.12.24.19";
+const APP_VERSION = "2026.12.24.20";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -607,7 +607,7 @@ function businessUnitOptions(selected) {
 function header() {
   return `
     <header>
-      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261224-19" alt="REHOBOTH GROUP"></div>
+      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261224-20" alt="REHOBOTH GROUP"></div>
       <small>${safe(state.siteName)}</small>
       <p style="font-size:12px;color:#d5a642">
         ${safe(remoteStatus)}
