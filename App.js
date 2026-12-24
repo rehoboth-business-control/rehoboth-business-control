@@ -1196,29 +1196,32 @@ async function loadTeamMessages() {
 
 function teamChatPage() {
   const ownId = authSession?.user?.id;
-  const chatReady = !!(navigator.onLine && supabase && authSession && remoteContext);
+  const chatReady = !!(supabase && authSession && remoteContext?.organizationId);
+  const pending = getChatOutbox().filter(item => item.organization_id === remoteContext?.organizationId);
+  const visibleMessages = teamMessages.concat(pending.filter(item => !teamMessages.some(row => row.client_message_id === item.client_message_id)));
   return `
     <section>
       <h2>Chat instantané — REHOBOTH GROUP</h2>
       <p>Espace commun de communication entre les administrateurs et les responsables de toutes les unités.</p>
-      <p><b>Organisation :</b> REHOBOTH GROUP · <b>Messages chargés :</b> ${teamMessages.length}</p>
-      ${teamChatError ? "<p class='error-text'>Chat indisponible : " + safe(teamChatError) + ". Vérifiez que la migration Supabase du chat a été exécutée.</p>" : ""}
+      <p><b>Organisation :</b> REHOBOTH GROUP · <b>Messages :</b> ${visibleMessages.length} · <b>En attente :</b> ${pending.length}</p>
+      ${teamChatError ? "<p class='error-text'>Chat indisponible : " + safe(teamChatError) + ". Vérifiez la migration Supabase du chat.</p>" : ""}
     </section>
     <section class="team-chat-panel">
       <div class="team-chat-messages" id="team-chat-messages">
-        ${teamMessages.map(row => `
+        ${visibleMessages.map(row => `
           <article class="team-chat-message ${row.sender_id === ownId ? "mine" : ""}">
             <b>${safe(row.sender_name || "Utilisateur")}</b>
             <p>${safe(row.message)}</p>
-            <small>${moduleDate(row.created_at)}</small>
+            <small>${row.local_status === "pending" ? "En attente d'envoi — conservé sur cet appareil" : moduleDate(row.created_at)}</small>
           </article>
         `).join("") || "<p>Aucun message pour le moment. Lancez la conversation !</p>"}
       </div>
       <form id="team-chat-form">
-        ${!chatReady ? '<p class="offline-note">Le chat instantané nécessite une connexion active à REHOBOTH GROUP. Les messages ne sont pas envoyés hors connexion.</p>' : ""}
+        ${!navigator.onLine ? '<p class="offline-note">Hors connexion : vos messages sont enregistrés sur cet appareil et seront envoyés automatiquement au retour d’Internet.</p>' : ""}
+        ${!chatReady ? '<p class="offline-note">Connectez-vous une première fois à REHOBOTH GROUP pour activer la messagerie.</p>' : ""}
         <label for="team-chat-input">Votre message</label>
-        <textarea id="team-chat-input" name="message" maxlength="4000" rows="3" required placeholder="Écrire un message à l'équipe…"></textarea>
-        <button type="submit" ${!chatReady ? "disabled" : ""}>Envoyer le message</button>
+        <textarea id="team-chat-input" name="message" maxlength="4000" rows="3" required placeholder="Écrire un message à l'équipe…" ${!chatReady ? "disabled" : ""}></textarea>
+        <button type="submit" ${!chatReady ? "disabled" : ""}>${navigator.onLine ? "Envoyer le message" : "Enregistrer pour envoi automatique"}</button>
       </form>
     </section>
   `;
