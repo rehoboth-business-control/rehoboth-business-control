@@ -28,6 +28,38 @@ let measurementUnits = [];
 let teamMessages = [];
 let teamChatError = "";
 let teamChatChannel = null;
+
+const CHAT_OUTBOX_KEY = "rehoboth_team_chat_outbox_v1";
+let chatSyncInProgress = false;
+function getChatOutbox() { try { return JSON.parse(localStorage.getItem(CHAT_OUTBOX_KEY) || "[]"); } catch { return []; } }
+function saveChatOutbox(items) { localStorage.setItem(CHAT_OUTBOX_KEY, JSON.stringify(items)); }
+function queueTeamMessage(message) {
+  if (!authSession?.user?.id || !remoteContext?.organizationId) throw new Error("Connectez-vous une première fois à REHOBOTH GROUP pour préparer des messages hors connexion.");
+  const user = authSession.user;
+  const senderName = user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split("@")[0] || "Utilisateur";
+  const item = { client_message_id: id(), organization_id: remoteContext.organizationId, sender_id: user.id, sender_name: String(senderName).slice(0,100), message, created_at: new Date().toISOString(), local_status: "pending" };
+  const outbox = getChatOutbox(); outbox.push(item); saveChatOutbox(outbox); teamMessages.push(item); render(); return item;
+}
+async function flushTeamChatOutbox() {
+  if (chatSyncInProgress || !navigator.onLine || !supabase || !authSession?.user?.id || !remoteContext?.organizationId) return;
+  chatSyncInProgress = true;
+  try {
+    const outbox = getChatOutbox(), remaining = [];
+    for (const item of outbox) {
+      if (item.organization_id !== remoteContext.organizationId || item.sender_id !== authSession.user.id) { remaining.push(item); continue; }
+      const { error } = await supabase.from("team_messages").upsert({
+        client_message_id: item.client_message_id, organization_id: item.organization_id,
+        sender_id: item.sender_id, sender_name: item.sender_name, message: item.message
+      }, { onConflict: "client_message_id", ignoreDuplicates: true });
+      if (error) { item.last_error = error.message; remaining.push(item); }
+    }
+    saveChatOutbox(remaining);
+    await loadTeamMessages();
+    if (remaining.length < outbox.length) notify("Messages en attente synchronisés.");
+  } catch (error) { console.warn("Synchronisation du chat différée :", error); }
+  finally { chatSyncInProgress = false; if (activePage === "team-chat") render(); }
+}
+
 const motivationTodayKey = "rehoboth_motivation_seen_" + new Date().toLocaleDateString("en-CA");
 let motivationAccepted = localStorage.getItem(motivationTodayKey) === "1";
 const OFFLINE_CACHE_KEY = "rehoboth_business_control_offline_v1";
@@ -526,7 +558,7 @@ async function loadRemoteContext() {
 
     persist();
     const chatResult = await supabase.from("team_messages")
-      .select("id, organization_id, sender_id, sender_name, message, created_at")
+      .select("id, client_message_id, organization_id, sender_id, sender_name, message, created_at")
       .eq("organization_id", membership.organization_id)
       .order("created_at", { ascending: true }).limit(150);
     if (chatResult.error) teamChatError = chatResult.error.message;
@@ -534,7 +566,7 @@ async function loadRemoteContext() {
     if (teamChatChannel) { await supabase.removeChannel(teamChatChannel); teamChatChannel = null; }
     teamChatChannel = supabase.channel("team-messages-" + membership.organization_id)
       .on("postgres_changes", { event: "*", schema: "public", table: "team_messages", filter: "organization_id=eq." + membership.organization_id }, payload => {
-        if (payload.eventType === "INSERT" && !teamMessages.some(row => row.id === payload.new.id)) {
+        if (payload.eventType === "INSERT" && !teamMessages.some(row => row.id === payload.new.id || (payload.new.client_message_id && row.client_message_id === payload.new.client_message_id))) {
           teamMessages.push(payload.new);
           teamMessages.sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
           if (activePage === "team-chat") render();
@@ -1153,7 +1185,7 @@ function requisitionsPage() {
 async function loadTeamMessages() {
   if (!supabase || !authSession || !remoteContext?.organizationId) return;
   const { data, error } = await supabase.from("team_messages")
-    .select("id, organization_id, sender_id, sender_name, message, created_at")
+    .select("id, client_message_id, organization_id, sender_id, sender_name, message, created_at")
     .eq("organization_id", remoteContext.organizationId)
     .order("created_at", { ascending: true })
     .limit(150);
@@ -1548,19 +1580,18 @@ app.addEventListener("submit", async event => {
   const data = new FormData(form);
 
   if (form.id === "team-chat-form") {
-    if (!supabase || !authSession || !remoteContext?.organizationId) { notify("Connexion à REHOBOTH GROUP nécessaire."); return; }
     const message = String(data.get("message") || "").trim();
     if (!message) return;
-    const metadataName = authSession.user.user_metadata?.full_name || authSession.user.user_metadata?.name || authSession.user.email?.split("@")[0] || "Utilisateur";
-    const { error } = await supabase.from("team_messages").insert({
-      organization_id: remoteContext.organizationId,
-      sender_id: authSession.user.id,
-      sender_name: String(metadataName).slice(0,100),
-      message
-    });
-    if (error) { notify("Message non envoyé : " + error.message); return; }
-    form.reset();
-    await loadTeamMessages();
+    if (!supabase || !authSession || !remoteContext?.organizationId) { notify("Connectez-vous une première fois à REHOBOTH GROUP pour utiliser la messagerie hors connexion."); return; }
+    try {
+      queueTeamMessage(message);
+      form.reset();
+      if (navigator.onLine) await flushTeamChatOutbox();
+      else notify("Message enregistré sur cet appareil. Envoi automatique au retour d’Internet.");
+    } catch (error) { notify(error.message); }
+    const box = document.getElementById("team-chat-messages");
+    if (box) box.scrollTop = box.scrollHeight;
+    return;
     const box = document.getElementById("team-chat-messages");
     if (box) box.scrollTop = box.scrollHeight;
     return;
@@ -1819,10 +1850,12 @@ window.addEventListener("offline", () => {
   remoteStatus = "Hors connexion — copie locale disponible en consultation. Les opérations serveur sont suspendues.";
   render();
 });
-window.addEventListener("online", () => {
-  if (supabase && authSession) loadRemoteContext();
+window.addEventListener("online", async () => {
+  if (supabase && authSession) { await loadRemoteContext(); await flushTeamChatOutbox(); }
   else initializeSupabase();
 });
+window.addEventListener("focus", () => { if (navigator.onLine) flushTeamChatOutbox(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden && navigator.onLine) flushTeamChatOutbox(); });
 
 const status = document.getElementById("app-status");
 if (status) status.textContent = "Application initialisée — connexion en arrière-plan.";
