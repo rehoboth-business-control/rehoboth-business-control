@@ -28,16 +28,17 @@ let measurementUnits = [];
 let teamMessages = [];
 let teamChatError = "";
 let teamChatChannel = null;
+let offlineChatIdentity = null;
 
 const CHAT_OUTBOX_KEY = "rehoboth_team_chat_outbox_v1";
 let chatSyncInProgress = false;
 function getChatOutbox() { try { return JSON.parse(localStorage.getItem(CHAT_OUTBOX_KEY) || "[]"); } catch { return []; } }
 function saveChatOutbox(items) { localStorage.setItem(CHAT_OUTBOX_KEY, JSON.stringify(items)); }
 function queueTeamMessage(message) {
-  if (!authSession?.user?.id || !remoteContext?.organizationId) throw new Error("Connectez-vous une première fois à REHOBOTH GROUP pour préparer des messages hors connexion.");
-  const user = authSession.user;
-  const senderName = user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split("@")[0] || "Utilisateur";
-  const item = { client_message_id: id(), organization_id: remoteContext.organizationId, sender_id: user.id, sender_name: String(senderName).slice(0,100), message, created_at: new Date().toISOString(), local_status: "pending" };
+  const userId = authSession?.user?.id || offlineChatIdentity?.userId;
+  if (!userId || !remoteContext?.organizationId) throw new Error("Connectez-vous une première fois à REHOBOTH GROUP pour préparer des messages hors connexion.");
+  const senderName = authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || authSession?.user?.email?.split("@")[0] || offlineChatIdentity?.senderName || "Utilisateur";
+  const item = { client_message_id: id(), organization_id: remoteContext.organizationId, sender_id: userId, sender_name: String(senderName).slice(0,100), message, created_at: new Date().toISOString(), local_status: "pending" };
   const outbox = getChatOutbox(); outbox.push(item); saveChatOutbox(outbox); teamMessages.push(item); render(); return item;
 }
 async function flushTeamChatOutbox() {
@@ -74,6 +75,7 @@ function restoreOfflineSnapshot() {
     moduleData = { ...moduleData, ...(cached.moduleData || {}) };
     measurementUnits = Array.isArray(cached.measurementUnits) ? cached.measurementUnits : [];
     teamMessages = Array.isArray(cached.teamMessages) ? cached.teamMessages : [];
+    offlineChatIdentity = cached.offlineChatIdentity || null;
     consolidatedSales = Array.isArray(cached.consolidatedSales) ? cached.consolidatedSales : [];
     const savedAt = cached.savedAt ? new Date(cached.savedAt).toLocaleString("fr-FR") : "date inconnue";
     remoteStatus = "Mode hors connexion — copie locale du " + savedAt + " (consultation)";
@@ -105,6 +107,7 @@ function saveOfflineSnapshot() {
       moduleData: compactModuleData,
       measurementUnits,
       teamMessages: teamMessages.slice(-150),
+      offlineChatIdentity: authSession?.user?.id ? { userId: authSession.user.id, senderName: authSession.user.user_metadata?.full_name || authSession.user.user_metadata?.name || authSession.user.email?.split("@")[0] || "Utilisateur" } : offlineChatIdentity,
       consolidatedSales: consolidatedSales.slice(-1500)
     };
     localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(snapshot));
@@ -1196,7 +1199,7 @@ async function loadTeamMessages() {
 
 function teamChatPage() {
   const ownId = authSession?.user?.id;
-  const chatReady = !!(supabase && authSession && remoteContext?.organizationId);
+  const chatReady = !!(remoteContext?.organizationId && (authSession?.user?.id || offlineChatIdentity?.userId));
   const pending = getChatOutbox().filter(item => item.organization_id === remoteContext?.organizationId);
   const visibleMessages = teamMessages.concat(pending.filter(item => !teamMessages.some(row => row.client_message_id === item.client_message_id)));
   return `
@@ -1585,16 +1588,13 @@ app.addEventListener("submit", async event => {
   if (form.id === "team-chat-form") {
     const message = String(data.get("message") || "").trim();
     if (!message) return;
-    if (!supabase || !authSession || !remoteContext?.organizationId) { notify("Connectez-vous une première fois à REHOBOTH GROUP pour utiliser la messagerie hors connexion."); return; }
+    if (!remoteContext?.organizationId || !(authSession?.user?.id || offlineChatIdentity?.userId)) { notify("Connectez-vous une première fois à REHOBOTH GROUP pour utiliser la messagerie hors connexion."); return; }
     try {
       queueTeamMessage(message);
       form.reset();
       if (navigator.onLine) await flushTeamChatOutbox();
       else notify("Message enregistré sur cet appareil. Envoi automatique au retour d’Internet.");
     } catch (error) { notify(error.message); }
-    const box = document.getElementById("team-chat-messages");
-    if (box) box.scrollTop = box.scrollHeight;
-    return;
     const box = document.getElementById("team-chat-messages");
     if (box) box.scrollTop = box.scrollHeight;
     return;
