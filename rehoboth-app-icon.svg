@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<title>REHOBOTH GROUP — RG</title>
+<rect width="512" height="512" rx="112" fill="#101b35"/>
+<circle cx="256" cy="256" r="218" fill="none" stroke="#d5a642" stroke-width="12"/>
+<circle cx="256" cy="256" r="198" fill="none" stroke="#2874d0" stroke-width="5"/>
+<path d="M318 115l76-48-19 53 55-18-49 77 8-48-52 17 20-47z" fill="#d5a642"/>
+<text x="246" y="338" text-anchor="middle" font-family="Georgia,serif" font-size="224" font-weight="700" letter-spacing="-22" fill="#f2c96d">RG</text>
+</svg>
