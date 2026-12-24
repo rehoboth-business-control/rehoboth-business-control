@@ -24,6 +24,7 @@ let reportDateFilter = reportDateNow.getFullYear() + '-' + String(reportDateNow.
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], accounts: [], journals: [], fiscalYears: [], accountingEntries: [], accountingLines: [], errors: [] };
 let selectedFiscalYearId = "";
+let measurementUnits = [];
 let teamMessages = [];
 let teamChatError = "";
 let teamChatChannel = null;
@@ -253,6 +254,15 @@ async function loadRemoteContext() {
       .eq("active", true);
 
     if (productsError) throw productsError;
+
+    const { data: measurementUnitsData, error: measurementUnitsError } = await supabase
+      .from("measurement_units")
+      .select("id, code, name, symbol, dimension, is_standard")
+      .eq("organization_id", membership.organization_id)
+      .order("dimension", { ascending: true })
+      .order("name", { ascending: true });
+    if (measurementUnitsError) throw measurementUnitsError;
+    measurementUnits = measurementUnitsData || [];
 
     const { data: sales, error: salesError } = await supabase
       .from("sales")
@@ -729,7 +739,11 @@ function stockPage() {
           <option value="return">Retour</option>
         </select>
         <label>Quantité</label><input name="quantity" type="number" min="0.001" step="any" required>
-        <label>Unité (UUID facultatif)</label><input name="unitId" placeholder="Laisser vide si non applicable">
+        <label>Unité de mesure</label>
+        <select name="unitId">
+          <option value="">Unité par défaut de l'article</option>
+          ${measurementUnits.map(unit => `<option value="${safe(unit.id)}">${safe(unit.name)} — ${safe(unit.symbol || unit.code)} (${safe(unit.dimension)})</option>`).join("")}
+        </select>
         <label>Motif / référence</label><input name="notes" maxlength="500">
         <button type="submit">Enregistrer le mouvement</button>
       </form>` : "<p>Connexion Supabase requise.</p>"}
