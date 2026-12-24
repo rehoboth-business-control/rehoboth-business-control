@@ -1,15 +1,15 @@
-const CACHE_NAME = "rehoboth-business-control-v19";
+const CACHE_NAME = "rehoboth-business-control-v20";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./style.css?v=20261224-19",
-  "./db.js?v=20261224-19",
-  "./App.js?v=20261224-19",
+  "./style.css?v=20261224-20",
+  "./db.js?v=20261224-20",
+  "./App.js?v=20261224-20",
   "./daily-motivations.js",
-  "./manifest.json?v=20261224-19",
-  "./rehoboth-app-icon.svg?v=20261224-19",
+  "./manifest.json?v=20261224-20",
+  "./rehoboth-app-icon.svg?v=20261224-20",
   "./rehoboth-logo.svg",
-  "./rehoboth-logo.svg?v=20261224-19"
+  "./rehoboth-logo.svg?v=20261224-20"
 ];
 
 self.addEventListener("install", event => {
