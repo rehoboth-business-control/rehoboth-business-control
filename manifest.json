@@ -4,7 +4,7 @@
   "short_name": "REHOBOTH",
   "description": "Discipline, vision et intégrité — pilotage du groupe REHOBOTH.",
   "lang": "fr",
-  "start_url": "./index.html?v=20261223-15",
+  "start_url": "./index.html?v=20261224-19",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
@@ -17,10 +17,16 @@
   ],
   "icons": [
     {
-      "src": "./rehoboth-logo.svg?v=20261223-8",
+      "src": "./rehoboth-app-icon.svg?v=20261224-19",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./rehoboth-app-icon.svg?v=20261224-19",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }
