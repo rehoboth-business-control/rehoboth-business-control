@@ -81,7 +81,7 @@ function saveOfflineSnapshot() {
   }
 }
 
-const APP_VERSION = "2026.12.23.17";
+const APP_VERSION = "2026.12.24.19";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -125,7 +125,9 @@ async function initializeSupabase() {
     }
   } catch (error) {
     console.warn("Connexion distante indisponible.", error);
-    remoteStatus = "Connexion distante indisponible.";
+    remoteStatus = remoteContext
+      ? "Mode hors connexion — copie locale disponible en consultation."
+      : "Connexion distante indisponible — mode local.";
     render();
   }
 }
@@ -799,7 +801,7 @@ function stockPage() {
         </select>
         <label>Motif / référence</label><input name="notes" maxlength="500">
         <p class="offline-note" data-online-only>Une connexion Internet est requise pour valider ce mouvement sur le serveur.</p>
-        <button type="submit" ${!navigator.onLine ? "disabled" : ""}>Enregistrer le mouvement</button>
+        <button type="submit" ${!navigator.onLine || !supabase || !authSession || !remoteContext ? "disabled" : ""}>Enregistrer le mouvement</button>
       </form>` : "<p>Connexion Supabase requise.</p>"}
     </section>
 
@@ -882,7 +884,7 @@ function salesPage() {
         <input name="quantity" type="number" min="1"
           step="1" required>
 
-        <button type="submit" ${saleInProgress || !navigator.onLine ? "disabled" : ""}>
+        <button type="submit" ${saleInProgress || !navigator.onLine || !supabase || !authSession || !remoteContext ? "disabled" : ""}>
           Confirmer la vente
         </button>
       </form>
@@ -1162,6 +1164,7 @@ async function loadTeamMessages() {
 
 function teamChatPage() {
   const ownId = authSession?.user?.id;
+  const chatReady = !!(navigator.onLine && supabase && authSession && remoteContext);
   return `
     <section>
       <h2>Chat instantané — REHOBOTH GROUP</h2>
@@ -1180,10 +1183,10 @@ function teamChatPage() {
         `).join("") || "<p>Aucun message pour le moment. Lancez la conversation !</p>"}
       </div>
       <form id="team-chat-form">
-        ${!navigator.onLine ? '<p class="offline-note">Le chat instantané nécessite Internet. Les messages ne sont pas envoyés hors connexion.</p>' : ""}
+        ${!chatReady ? '<p class="offline-note">Le chat instantané nécessite une connexion active à REHOBOTH GROUP. Les messages ne sont pas envoyés hors connexion.</p>' : ""}
         <label for="team-chat-input">Votre message</label>
         <textarea id="team-chat-input" name="message" maxlength="4000" rows="3" required placeholder="Écrire un message à l'équipe…"></textarea>
-        <button type="submit" ${!navigator.onLine ? "disabled" : ""}>Envoyer le message</button>
+        <button type="submit" ${!chatReady ? "disabled" : ""}>Envoyer le message</button>
       </form>
     </section>
   `;
