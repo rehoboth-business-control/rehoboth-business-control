@@ -1,4 +1,5 @@
 
+import { motivationForDate } from "./daily-motivations.js";
 import {
   loadData,
   saveData,
@@ -23,6 +24,12 @@ let reportDateFilter = reportDateNow.getFullYear() + '-' + String(reportDateNow.
 let selectedBusinessUnitId = "";
 let moduleData = { cashRegisters: [], cashTransactions: [], purchaseRequests: [], requestItems: [], requestApprovals: [], purchaseOrders: [], purchaseOrderItems: [], purchaseReceipts: [], receiptItems: [], supplierDebts: [], supplierPayments: [], accounts: [], journals: [], fiscalYears: [], accountingEntries: [], accountingLines: [], errors: [] };
 let selectedFiscalYearId = "";
+let measurementUnits = [];
+let teamMessages = [];
+let teamChatError = "";
+let teamChatChannel = null;
+const motivationTodayKey = "rehoboth_motivation_seen_" + new Date().toLocaleDateString("en-CA");
+let motivationAccepted = localStorage.getItem(motivationTodayKey) === "1";
 
 const APP_VERSION = "2026.12.23.17";
 const app = document.getElementById("app");
@@ -248,6 +255,15 @@ async function loadRemoteContext() {
 
     if (productsError) throw productsError;
 
+    const { data: measurementUnitsData, error: measurementUnitsError } = await supabase
+      .from("measurement_units")
+      .select("id, code, name, symbol, dimension, is_standard")
+      .eq("organization_id", membership.organization_id)
+      .order("dimension", { ascending: true })
+      .order("name", { ascending: true });
+    if (measurementUnitsError) throw measurementUnitsError;
+    measurementUnits = measurementUnitsData || [];
+
     const { data: sales, error: salesError } = await supabase
       .from("sales")
       .select(`
@@ -456,6 +472,21 @@ async function loadRemoteContext() {
     };
 
     persist();
+    const chatResult = await supabase.from("team_messages")
+      .select("id, organization_id, sender_id, sender_name, message, created_at")
+      .eq("organization_id", membership.organization_id)
+      .order("created_at", { ascending: true }).limit(150);
+    if (chatResult.error) teamChatError = chatResult.error.message;
+    else { teamMessages = chatResult.data || []; teamChatError = ""; }
+    if (teamChatChannel) { await supabase.removeChannel(teamChatChannel); teamChatChannel = null; }
+    teamChatChannel = supabase.channel("team-messages-" + membership.organization_id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "team_messages", filter: "organization_id=eq." + membership.organization_id }, payload => {
+        if (payload.eventType === "INSERT" && !teamMessages.some(row => row.id === payload.new.id)) {
+          teamMessages.push(payload.new);
+          teamMessages.sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+          if (activePage === "team-chat") render();
+        }
+      }).subscribe();
 
     remoteStatus =
       "Connecté et synchronisé à Supabase — " + selectedSite.name;
@@ -506,6 +537,7 @@ function header() {
         ["stock", "Stock"],
         ["treasury", "Trésorerie"],
         ["requisitions", "Réquisitions"],
+        ["team-chat", "Chat équipe"],
         ["accounting", "Comptabilité"],
         ["sales", "Ventes"],
         ["reports", "Rapports"],
@@ -707,7 +739,11 @@ function stockPage() {
           <option value="return">Retour</option>
         </select>
         <label>Quantité</label><input name="quantity" type="number" min="0.001" step="any" required>
-        <label>Unité (UUID facultatif)</label><input name="unitId" placeholder="Laisser vide si non applicable">
+        <label>Unité de mesure</label>
+        <select name="unitId">
+          <option value="">Unité par défaut de l'article</option>
+          ${measurementUnits.map(unit => `<option value="${safe(unit.id)}">${safe(unit.name)} — ${safe(unit.symbol || unit.code)} (${safe(unit.dimension)})</option>`).join("")}
+        </select>
         <label>Motif / référence</label><input name="notes" maxlength="500">
         <button type="submit">Enregistrer le mouvement</button>
       </form>` : "<p>Connexion Supabase requise.</p>"}
@@ -1057,6 +1093,62 @@ function requisitionsPage() {
   `;
 }
 
+
+async function loadTeamMessages() {
+  if (!supabase || !authSession || !remoteContext?.organizationId) return;
+  const { data, error } = await supabase.from("team_messages")
+    .select("id, organization_id, sender_id, sender_name, message, created_at")
+    .eq("organization_id", remoteContext.organizationId)
+    .order("created_at", { ascending: true })
+    .limit(150);
+  if (error) { teamChatError = error.message; teamMessages = []; }
+  else { teamChatError = ""; teamMessages = data || []; }
+  render();
+}
+
+function teamChatPage() {
+  const ownId = authSession?.user?.id;
+  return `
+    <section>
+      <h2>Chat instantané — REHOBOTH GROUP</h2>
+      <p>Espace commun de communication entre les administrateurs et les responsables de toutes les unités.</p>
+      <p><b>Organisation :</b> REHOBOTH GROUP · <b>Messages chargés :</b> ${teamMessages.length}</p>
+      ${teamChatError ? "<p class='error-text'>Chat indisponible : " + safe(teamChatError) + ". Vérifiez que la migration Supabase du chat a été exécutée.</p>" : ""}
+    </section>
+    <section class="team-chat-panel">
+      <div class="team-chat-messages" id="team-chat-messages">
+        ${teamMessages.map(row => `
+          <article class="team-chat-message ${row.sender_id === ownId ? "mine" : ""}">
+            <b>${safe(row.sender_name || "Utilisateur")}</b>
+            <p>${safe(row.message)}</p>
+            <small>${moduleDate(row.created_at)}</small>
+          </article>
+        `).join("") || "<p>Aucun message pour le moment. Lancez la conversation !</p>"}
+      </div>
+      <form id="team-chat-form">
+        <label for="team-chat-input">Votre message</label>
+        <textarea id="team-chat-input" name="message" maxlength="4000" rows="3" required placeholder="Écrire un message à l'équipe…"></textarea>
+        <button type="submit">Envoyer le message</button>
+      </form>
+    </section>
+  `;
+}
+
+function dailyMotivationGate() {
+  const daily = motivationForDate(new Date());
+  return `
+    <div class="motivation-gate" role="dialog" aria-modal="true" aria-labelledby="motivation-title">
+      <section class="motivation-card">
+        <p class="motivation-kicker">REHOBOTH GROUP · DISCIPLINE • VISION • INTÉGRITÉ</p>
+        <h2 id="motivation-title">Votre inspiration du jour</h2>
+        <p class="motivation-day">Message ${daily.day} / 365</p>
+        <blockquote>${safe(daily.message)}</blockquote>
+        <button type="button" id="motivation-enter">Entrer dans mon espace</button>
+      </section>
+    </div>
+  `;
+}
+
 function accountingPage() {
   const accounts = moduleData.accounts || [];
   const journals = moduleData.journals || [];
@@ -1278,6 +1370,7 @@ function render() {
     stock: stockPage,
     treasury: treasuryPage,
     requisitions: requisitionsPage,
+    "team-chat": teamChatPage,
     accounting: accountingPage,
     sales: salesPage,
     reports: reportsPage,
@@ -1295,9 +1388,16 @@ function render() {
       <p>Discipline • Vision • Intégrité</p>
     </footer>
   `;
+  if (!motivationAccepted) app.insertAdjacentHTML("beforeend", dailyMotivationGate());
 }
 
 app.addEventListener("click", event => {
+  if (event.target.closest("#motivation-enter")) {
+    motivationAccepted = true;
+    localStorage.setItem(motivationTodayKey, "1");
+    render();
+    return;
+  }
   const invoiceButton = event.target.closest("[data-invoice-id]");
   if (invoiceButton) { printInvoice(invoiceButton.dataset.invoiceId); return; }
   if (event.target.closest("#print-current")) { printCurrentPage(); return; }
@@ -1313,6 +1413,7 @@ app.addEventListener("click", event => {
   if (pageButton) {
     activePage = pageButton.dataset.page;
     render();
+    if (activePage === "team-chat") loadTeamMessages();
     return;
   }
 
@@ -1385,6 +1486,26 @@ app.addEventListener("submit", async event => {
   event.preventDefault();
 
   const form = event.target;
+  const data = new FormData(form);
+
+  if (form.id === "team-chat-form") {
+    if (!supabase || !authSession || !remoteContext?.organizationId) { notify("Connexion à REHOBOTH GROUP nécessaire."); return; }
+    const message = String(data.get("message") || "").trim();
+    if (!message) return;
+    const metadataName = authSession.user.user_metadata?.full_name || authSession.user.user_metadata?.name || authSession.user.email?.split("@")[0] || "Utilisateur";
+    const { error } = await supabase.from("team_messages").insert({
+      organization_id: remoteContext.organizationId,
+      sender_id: authSession.user.id,
+      sender_name: String(metadataName).slice(0,100),
+      message
+    });
+    if (error) { notify("Message non envoyé : " + error.message); return; }
+    form.reset();
+    await loadTeamMessages();
+    const box = document.getElementById("team-chat-messages");
+    if (box) box.scrollTop = box.scrollHeight;
+    return;
+  }
 
   if (form.id === "login-form") {
     const values = new FormData(form);
@@ -1400,13 +1521,12 @@ app.addEventListener("submit", async event => {
     }
 
     authSession = data.session;
+    motivationAccepted = localStorage.getItem(motivationTodayKey) === "1";
     await loadRemoteContext();
     render();
     notify("Connexion réussie.");
     return;
   }
-
-  const data = new FormData(form);
 
   if (form.id === "product-form") {
     const name = String(data.get("name")).trim();
