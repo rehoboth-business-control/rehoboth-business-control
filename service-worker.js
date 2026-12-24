@@ -2,7 +2,7 @@ const CACHE_NAME = "rehoboth-business-control-v19";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./style.css",
+  "./style.css?v=20261224-19",
   "./db.js?v=20261224-19",
   "./App.js?v=20261224-19",
   "./daily-motivations.js",
