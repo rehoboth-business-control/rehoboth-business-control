@@ -6,7 +6,7 @@ import {
   exportData,
   importData,
   SUPPORTED_CURRENCIES
-} from "./db.js?v=20261223-10";
+} from "./db.js?v=20261224-19";
 
 const SUPABASE_URL = "https://jwhpzqggmyojenffxsgj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iVWPQiYi187MqC931drdGA_744CkoOW";
@@ -30,6 +30,56 @@ let teamChatError = "";
 let teamChatChannel = null;
 const motivationTodayKey = "rehoboth_motivation_seen_" + new Date().toLocaleDateString("en-CA");
 let motivationAccepted = localStorage.getItem(motivationTodayKey) === "1";
+const OFFLINE_CACHE_KEY = "rehoboth_business_control_offline_v1";
+
+function restoreOfflineSnapshot() {
+  try {
+    const raw = localStorage.getItem(OFFLINE_CACHE_KEY);
+    if (!raw) return false;
+    const cached = JSON.parse(raw);
+    if (!cached || !cached.remoteContext?.organizationId) return false;
+    remoteContext = cached.remoteContext;
+    moduleData = { ...moduleData, ...(cached.moduleData || {}) };
+    measurementUnits = Array.isArray(cached.measurementUnits) ? cached.measurementUnits : [];
+    teamMessages = Array.isArray(cached.teamMessages) ? cached.teamMessages : [];
+    consolidatedSales = Array.isArray(cached.consolidatedSales) ? cached.consolidatedSales : [];
+    const savedAt = cached.savedAt ? new Date(cached.savedAt).toLocaleString("fr-FR") : "date inconnue";
+    remoteStatus = "Mode hors connexion — copie locale du " + savedAt + " (consultation)";
+    return true;
+  } catch (error) {
+    console.warn("Copie hors connexion illisible :", error);
+    return false;
+  }
+}
+
+function saveOfflineSnapshot() {
+  if (!remoteContext?.organizationId) return;
+  try {
+    const compactModuleData = { ...moduleData };
+    compactModuleData.accountingEntries = (moduleData.accountingEntries || []).slice(-500);
+    compactModuleData.accountingLines = (moduleData.accountingLines || []).slice(-3000);
+    for (const key of ["purchaseRequests","requestItems","requestApprovals","purchaseOrders","purchaseOrderItems","purchaseReceipts","receiptItems","supplierDebts","supplierPayments","cashRegisters","cashTransactions"]) {
+      if (Array.isArray(compactModuleData[key])) compactModuleData[key] = compactModuleData[key].slice(-300);
+    }
+    const snapshot = {
+      savedAt: new Date().toISOString(),
+      remoteContext: {
+        ...remoteContext,
+        products: (remoteContext.products || []).slice(0, 500),
+        sales: (remoteContext.sales || []).slice(0, 500),
+        sites: (remoteContext.sites || []).slice(0, 100),
+        businessUnits: (remoteContext.businessUnits || []).slice(0, 100)
+      },
+      moduleData: compactModuleData,
+      measurementUnits,
+      teamMessages: teamMessages.slice(-150),
+      consolidatedSales: consolidatedSales.slice(-1500)
+    };
+    localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(snapshot));
+  } catch (error) {
+    console.warn("Copie hors connexion non enregistrée (espace local) :", error);
+  }
+}
 
 const APP_VERSION = "2026.12.23.17";
 const app = document.getElementById("app");
@@ -56,6 +106,7 @@ async function initializeSupabase() {
       if (event === "SIGNED_IN" && session) {
         loadRemoteContext();
       } else if (event === "SIGNED_OUT" || !session) {
+        localStorage.removeItem(OFFLINE_CACHE_KEY);
         remoteContext = null;
         remoteStatus = "Déconnecté de Supabase.";
         render();
@@ -490,9 +541,11 @@ async function loadRemoteContext() {
 
     remoteStatus =
       "Connecté et synchronisé à Supabase — " + selectedSite.name;
+    saveOfflineSnapshot();
   } catch (error) {
-    remoteContext = null;
-    remoteStatus = "Erreur de synchronisation : " + error.message;
+    remoteStatus = remoteContext
+      ? "Hors connexion — dernière copie locale disponible. Opérations serveur suspendues."
+      : "Connexion distante indisponible — mode local. " + error.message;
     console.error(error);
   }
 
@@ -520,7 +573,7 @@ function businessUnitOptions(selected) {
 function header() {
   return `
     <header>
-      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261223-8" alt="REHOBOTH GROUP"></div>
+      <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261224-19" alt="REHOBOTH GROUP"></div>
       <small>${safe(state.siteName)}</small>
       <p style="font-size:12px;color:#d5a642">
         ${safe(remoteStatus)}
@@ -745,7 +798,8 @@ function stockPage() {
           ${measurementUnits.map(unit => `<option value="${safe(unit.id)}">${safe(unit.name)} — ${safe(unit.symbol || unit.code)} (${safe(unit.dimension)})</option>`).join("")}
         </select>
         <label>Motif / référence</label><input name="notes" maxlength="500">
-        <button type="submit">Enregistrer le mouvement</button>
+        <p class="offline-note" data-online-only>Une connexion Internet est requise pour valider ce mouvement sur le serveur.</p>
+        <button type="submit" ${!navigator.onLine ? "disabled" : ""}>Enregistrer le mouvement</button>
       </form>` : "<p>Connexion Supabase requise.</p>"}
     </section>
 
@@ -828,7 +882,7 @@ function salesPage() {
         <input name="quantity" type="number" min="1"
           step="1" required>
 
-        <button type="submit" ${saleInProgress ? "disabled" : ""}>
+        <button type="submit" ${saleInProgress || !navigator.onLine ? "disabled" : ""}>
           Confirmer la vente
         </button>
       </form>
@@ -1126,9 +1180,10 @@ function teamChatPage() {
         `).join("") || "<p>Aucun message pour le moment. Lancez la conversation !</p>"}
       </div>
       <form id="team-chat-form">
+        ${!navigator.onLine ? '<p class="offline-note">Le chat instantané nécessite Internet. Les messages ne sont pas envoyés hors connexion.</p>' : ""}
         <label for="team-chat-input">Votre message</label>
         <textarea id="team-chat-input" name="message" maxlength="4000" rows="3" required placeholder="Écrire un message à l'équipe…"></textarea>
-        <button type="submit">Envoyer le message</button>
+        <button type="submit" ${!navigator.onLine ? "disabled" : ""}>Envoyer le message</button>
       </form>
     </section>
   `;
@@ -1402,6 +1457,7 @@ app.addEventListener("click", event => {
   if (invoiceButton) { printInvoice(invoiceButton.dataset.invoiceId); return; }
   if (event.target.closest("#print-current")) { printCurrentPage(); return; }
   if (event.target.closest("#logout-btn") && supabase) {
+    localStorage.removeItem(OFFLINE_CACHE_KEY);
     supabase.auth.signOut().then(({ error }) => {
       if (error) notify("Déconnexion impossible : " + error.message);
     });
@@ -1572,7 +1628,7 @@ app.addEventListener("submit", async event => {
   }
 
   if (form.id === "stock-movement-form") {
-    if (!remoteContext || !supabase || !authSession) { notify("Connexion à Supabase nécessaire."); return; }
+    if (!navigator.onLine || !remoteContext || !supabase || !authSession) { notify("Mouvement non validé : une connexion sécurisée à Supabase est nécessaire."); return; }
     const productId = String(data.get("productId") || "");
     const movementType = String(data.get("movementType") || "");
     const quantity = Number(data.get("quantity"));
@@ -1600,8 +1656,8 @@ app.addEventListener("submit", async event => {
   if (form.id === "sale-form") {
     if (saleInProgress) return;
 
-    if (!supabase || !authSession || !remoteContext) {
-      notify("Connexion à Supabase nécessaire pour vendre.");
+    if (!navigator.onLine || !supabase || !authSession || !remoteContext) {
+      notify("Vente non validée : une connexion sécurisée à Supabase est nécessaire.");
       return;
     }
 
@@ -1752,8 +1808,18 @@ app.addEventListener("submit", async event => {
   }
 });
 
+restoreOfflineSnapshot();
 render();
 initializeSupabase();
+
+window.addEventListener("offline", () => {
+  remoteStatus = "Hors connexion — copie locale disponible en consultation. Les opérations serveur sont suspendues.";
+  render();
+});
+window.addEventListener("online", () => {
+  if (supabase && authSession) loadRemoteContext();
+  else initializeSupabase();
+});
 
 const status = document.getElementById("app-status");
 if (status) status.textContent = "Application initialisée — connexion en arrière-plan.";
