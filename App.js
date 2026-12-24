@@ -468,6 +468,15 @@ async function loadRemoteContext() {
       .order("created_at", { ascending: true }).limit(150);
     if (chatResult.error) teamChatError = chatResult.error.message;
     else { teamMessages = chatResult.data || []; teamChatError = ""; }
+    if (teamChatChannel) { await supabase.removeChannel(teamChatChannel); teamChatChannel = null; }
+    teamChatChannel = supabase.channel("team-messages-" + membership.organization_id)
+      .on("postgres_changes", { event: "*", schema: "public", table: "team_messages", filter: "organization_id=eq." + membership.organization_id }, payload => {
+        if (payload.eventType === "INSERT" && !teamMessages.some(row => row.id === payload.new.id)) {
+          teamMessages.push(payload.new);
+          teamMessages.sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+          if (activePage === "team-chat") render();
+        }
+      }).subscribe();
 
     remoteStatus =
       "Connecté et synchronisé à Supabase — " + selectedSite.name;
@@ -1463,6 +1472,7 @@ app.addEventListener("submit", async event => {
   event.preventDefault();
 
   const form = event.target;
+  const data = new FormData(form);
 
   if (form.id === "team-chat-form") {
     if (!supabase || !authSession || !remoteContext?.organizationId) { notify("Connexion à REHOBOTH GROUP nécessaire."); return; }
@@ -1503,8 +1513,6 @@ app.addEventListener("submit", async event => {
     notify("Connexion réussie.");
     return;
   }
-
-  const data = new FormData(form);
 
   if (form.id === "product-form") {
     const name = String(data.get("name")).trim();
