@@ -116,7 +116,7 @@ function saveOfflineSnapshot() {
   }
 }
 
-const APP_VERSION = "2026.12.24.20";
+const APP_VERSION = "2026.12.29.21";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
