@@ -155,3 +155,13 @@ header .brand-mark{border-color:#2874d0}
 
 
 .offline-note{background:#fff6df;border-left:4px solid #d5a642;color:#604914;padding:10px 12px;border-radius:6px;margin:10px 0;font-size:13px;line-height:1.5}button:disabled{opacity:.5;cursor:not-allowed}
+
+
+/* Multi-sector navigation and multi-item invoices */
+.sector-switcher{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0 6px;color:#fff}
+.sector-switcher label{font-size:13px;font-weight:700}
+.sector-switcher select{max-width:320px;margin:0;background:#fff;color:#101b35}
+.invoice-line{border:1px solid var(--border);border-left:3px solid var(--gold);border-radius:9px;padding:12px;margin:12px 0;background:#fbfcfe}
+.payment-confirm{display:flex;align-items:flex-start;gap:10px;padding:10px 0}
+.payment-confirm input{width:auto;flex:0 0 auto;margin:3px 0}
+.payment-confirm label{line-height:1.5}
