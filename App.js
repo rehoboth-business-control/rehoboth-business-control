@@ -938,6 +938,10 @@ function salesPage() {
           ${remoteProducts.map(product => `<option value="${safe(product.id)}">${safe(product.name)} — ${product.stock} en stock — ${money(product.salePrice, product.currency || "USD")}</option>`).join("")}
         </select>
         <label>Quantité</label><input name="quantity4" type="number" min="1" step="1">
+        <label>Nom du client (facultatif)</label>
+        <input name="customerName" maxlength="120" placeholder="Nom du client">
+        <label>Téléphone du client (facultatif)</label>
+        <input name="customerPhone" type="tel" maxlength="40" placeholder="+243…">
         <label>Mode de paiement</label>
         <select name="paymentMethod" required><option value="cash">Espèces</option><option value="mpesa">M-Pesa</option><option value="airtel_money">Airtel Money</option><option value="orange_money">Orange Money</option><option value="bank">Banque / virement</option><option value="other">Autre</option></select>
         <label>Référence de paiement (facultatif)</label><input name="paymentReference" maxlength="120" placeholder="ID transaction / référence">
