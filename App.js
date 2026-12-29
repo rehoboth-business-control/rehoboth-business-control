@@ -922,6 +922,26 @@ function salesPage() {
         <input name="quantity" type="number" min="1"
           step="1" required>
 
+        <label>Article supplémentaire 2 (facultatif)</label>
+        <select name="productId2"><option value="">Aucun</option>
+          ${remoteProducts.map(product => `<option value="${safe(product.id)}">${safe(product.name)} — ${product.stock} en stock — ${money(product.salePrice, product.currency || "USD")}</option>`).join("")}
+        </select>
+        <label>Quantité</label><input name="quantity2" type="number" min="1" step="1">
+        <label>Article supplémentaire 3 (facultatif)</label>
+        <select name="productId3"><option value="">Aucun</option>
+          ${remoteProducts.map(product => `<option value="${safe(product.id)}">${safe(product.name)} — ${product.stock} en stock — ${money(product.salePrice, product.currency || "USD")}</option>`).join("")}
+        </select>
+        <label>Quantité</label><input name="quantity3" type="number" min="1" step="1">
+        <label>Article supplémentaire 4 (facultatif)</label>
+        <select name="productId4"><option value="">Aucun</option>
+          ${remoteProducts.map(product => `<option value="${safe(product.id)}">${safe(product.name)} — ${product.stock} en stock — ${money(product.salePrice, product.currency || "USD")}</option>`).join("")}
+        </select>
+        <label>Quantité</label><input name="quantity4" type="number" min="1" step="1">
+        <label>Mode de paiement</label>
+        <select name="paymentMethod" required><option value="cash">Espèces</option><option value="mpesa">M-Pesa</option><option value="airtel_money">Airtel Money</option><option value="orange_money">Orange Money</option><option value="bank">Banque / virement</option><option value="other">Autre</option></select>
+        <label>Référence de paiement (facultatif)</label><input name="paymentReference" maxlength="120" placeholder="ID transaction / référence">
+        <label><input type="checkbox" name="paymentReceived" value="yes" required style="width:auto"> Je confirme avoir effectivement reçu ou vérifié le paiement.</label>
+        <p class="offline-note">Cette confirmation enregistre une déclaration d'encaissement. Elle ne déclenche pas elle-même un transfert M-Pesa ou bancaire.</p>
         <button type="submit" ${saleInProgress || !navigator.onLine || !supabase || !authSession || !remoteContext ? "disabled" : ""}>
           Confirmer la vente
         </button>
@@ -1763,7 +1783,25 @@ app.addEventListener("submit", async event => {
       return;
     }
 
-    const total = Number(product.salePrice) * quantity;
+    const invoiceItems = [{ product, quantity }];
+    for (const suffix of ["2","3","4"]) {
+      const extraId = String(data.get("productId"+suffix) || "");
+      const extraQtyRaw = String(data.get("quantity"+suffix) || "").trim();
+      if (!extraId && !extraQtyRaw) continue;
+      const extraProduct = state.products.find(item => item.id === extraId && item.remote);
+      const extraQty = Number(extraQtyRaw);
+      if (!extraProduct || !Number.isInteger(extraQty) || extraQty <= 0 || extraQty > extraProduct.stock) {
+        notify("Vérifiez les articles supplémentaires et leurs quantités (stock disponible)."); return;
+      }
+      if ((extraProduct.currency || "USD") !== currency) {
+        notify("Tous les articles d'une même facture doivent utiliser la même devise."); return;
+      }
+      invoiceItems.push({ product: extraProduct, quantity: extraQty });
+    }
+    if (String(data.get("paymentReceived") || "") !== "yes") {
+      notify("Confirmez la réception effective du paiement avant de valider la vente."); return;
+    }
+    const total = invoiceItems.reduce((sum, row) => sum + Number(row.product.salePrice) * row.quantity, 0);
 
     if (!Number.isFinite(total) || total < 0) {
       notify("Montant de vente invalide.");
@@ -1784,14 +1822,14 @@ app.addEventListener("submit", async event => {
           p_site_id: remoteContext.siteId,
           p_business_unit_id: businessUnitId,
           p_reference: reference,
-          p_items: [{
-            product_id: product.id,
-            quantity,
-            unit_price: Number(product.salePrice)
-          }],
+          p_items: invoiceItems.map(row => ({
+            product_id: row.product.id,
+            quantity: row.quantity,
+            unit_price: Number(row.product.salePrice)
+          })),
           p_currency: currency,
           p_exchange_rate: rate,
-          p_notes: "Vente enregistrée depuis REHOBOTH BUSINESS CONTROL"
+          p_notes: "REHOBOTH BUSINESS CONTROL | Paiement déclaré reçu: " + String(data.get("paymentMethod") || "non précisé") + " | Référence: " + (String(data.get("paymentReference") || "").trim() || "non fournie")
         }
       );
 
@@ -1804,8 +1842,8 @@ app.addEventListener("submit", async event => {
       await loadRemoteContext();
 
       notify(
-        "Vente enregistrée pour " + businessUnit.name +
-        ". Stock synchronisé. Référence : " + reference
+        "Facture enregistrée pour " + businessUnit.name +
+        " (" + invoiceItems.length + " article(s), " + money(total, currency) + "). Stock synchronisé. Référence : " + reference
       );
     } catch (error) {
       console.error("Erreur enregistrement vente :", error);
