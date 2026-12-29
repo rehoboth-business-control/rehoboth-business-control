@@ -532,6 +532,7 @@ async function loadRemoteContext() {
             unitNames.get(sale.business_unit_id) || "Filiale",
           date: sale.created_at,
           site: selectedSite.name,
+          notes: sale.notes || "",
           remote: true
         }))
       );
@@ -1439,7 +1440,7 @@ function printInvoice(saleKey) {
     "<p><b>Date :</b> " + safe(new Date(sale.date).toLocaleString("fr-FR")) + "</p>" +
     "<p><b>Site :</b> " + safe(sale.site || remoteContext?.siteName || state.siteName) + "</p>" +
     "<p><b>Filiale :</b> " + safe(sale.businessUnitName || "Non précisée") + "</p>" +
-    "<p><b>Client :</b> Non renseigné dans les données de vente disponibles</p>" +
+    "<p><b>Informations client et paiement :</b> " + safe(sale.notes || "Aucune note disponible") + "</p>" +
     "<table><thead><tr><th>Désignation</th><th>Qté</th><th>Prix unitaire</th><th>Total</th></tr></thead><tbody>" + rows + "</tbody></table>" +
     "<h2>Total : " + money(total, currency) + "</h2>" +
     "<div class=\"notice\"><b>Document commercial — non normalisé fiscalement.</b><br>Ce PDF est un justificatif interne. Il ne remplace pas une facture normalisée émise par un dispositif électronique fiscal (DEF/e-DEF) reconnu par la DGI. Il ne comporte ni code d’authentification fiscal ni QR DGI.</div>" +
@@ -1829,7 +1830,7 @@ app.addEventListener("submit", async event => {
           })),
           p_currency: currency,
           p_exchange_rate: rate,
-          p_notes: "REHOBOTH BUSINESS CONTROL | Paiement déclaré reçu: " + String(data.get("paymentMethod") || "non précisé") + " | Référence: " + (String(data.get("paymentReference") || "").trim() || "non fournie")
+          p_notes: "REHOBOTH BUSINESS CONTROL | Client: " + (String(data.get("customerName") || "").trim() || "non renseigné") + " | Téléphone client: " + (String(data.get("customerPhone") || "").trim() || "non renseigné") + " | Paiement déclaré reçu: " + String(data.get("paymentMethod") || "non précisé") + " | Référence: " + (String(data.get("paymentReference") || "").trim() || "non fournie")
         }
       );
 
