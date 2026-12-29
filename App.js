@@ -613,6 +613,7 @@ function header() {
     <header>
       <div class="brand-heading"><div><h1>REHOBOTH GROUP</h1><p>BUSINESS CONTROL</p></div><img class="brand-mark" src="./rehoboth-logo.svg?v=20261224-20" alt="REHOBOTH GROUP"></div>
       <small>${safe(state.siteName)}</small>
+      ${remoteContext?.businessUnits?.length ? `<div class="sector-switcher"><label for="active-sector">Secteur actif</label><select id="active-sector">${businessUnitOptions(selectedBusinessUnitId)}</select></div>` : ""}
       <p style="font-size:12px;color:#d5a642">
         ${safe(remoteStatus)}
       </p>
@@ -624,6 +625,7 @@ function header() {
     <nav style="display:flex;gap:6px;flex-wrap:wrap;padding:12px;background:#1c2b4b">
       ${[
         ["dashboard", "Accueil"],
+        ["administration", "Administration"],
         ["products", "Articles"],
         ["stock", "Stock"],
         ["treasury", "Trésorerie"],
@@ -1463,6 +1465,7 @@ function render() {
 
   const pages = {
     dashboard,
+    administration: administrationPage,
     products: productsPage,
     stock: stockPage,
     treasury: treasuryPage,
@@ -1573,6 +1576,10 @@ app.addEventListener("change", event => {
   }
   if (event.target.name === "businessUnitId") {
     selectedBusinessUnitId = event.target.value;
+  }
+  if (event.target.id === "active-sector") {
+    selectedBusinessUnitId = event.target.value;
+    loadRemoteContext().then(() => render());
   }
   if (event.target.id === "accounting-fiscal-year") {
     selectedFiscalYearId = event.target.value;
