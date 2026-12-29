@@ -1433,6 +1433,23 @@ function printCurrentPage() {
   openPrintableDocument("Rapport / document", main.innerHTML);
 }
 
+function administrationPage() {
+  const isPdg = String(remoteContext?.role || "").toLowerCase() === "pdg";
+  return `
+    <section>
+      <h2>Administration des utilisateurs</h2>
+      <p><b>Organisation :</b> REHOBOTH GROUP</p>
+      <p><b>Votre rôle :</b> ${safe(remoteContext?.role || "Non vérifié")}</p>
+      <p><b>Compte connecté :</b> ${safe(authSession?.user?.email || "Session locale")}</p>
+      <p><b>Secteurs accessibles :</b> ${remoteContext?.businessUnits?.length || 0}</p>
+      ${isPdg ? "<p class='offline-note'>Espace PDG : la création et l'invitation de comptes nécessitent encore la fonction serveur sécurisée et sa migration Supabase. Aucun compte ne sera créé depuis le navigateur avec des privilèges exposés.</p>" : "<p class='offline-note'>L'administration des comptes est réservée au PDG.</p>"}
+    </section>
+    <section><h2>Gestion polyvalente des secteurs</h2>
+      <p>Un collaborateur peut basculer entre les secteurs qui lui sont accessibles avec le sélecteur « Secteur actif » dans l'en-tête.</p>
+      ${(remoteContext?.businessUnits || []).map(unit => `<p>• ${safe(unit.name)} ${unit.id===selectedBusinessUnitId?" — secteur actif":""}</p>`).join("") || "<p>Aucun secteur chargé.</p>"}
+    </section>`;
+}
+
 function render() {
   if (supabase && !authSession) {
     app.innerHTML = `
