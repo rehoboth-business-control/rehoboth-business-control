@@ -59,10 +59,10 @@ Deno.serve(async (req: Request) => {
 
   const { data: callerMemberships, error: callerError } = await admin
     .from("organization_members")
-    .select("organization_id, role")
+    .select("organization_id, role, organizations(name)")
     .eq("user_id", callerId);
   if (callerError) return json({ error: callerError.message }, 500);
-  const membership = (callerMemberships || []).find(m => ["pdg", "admin"].includes(String(m.role).toLowerCase()));
+  const membership = (callerMemberships || []).find(m => m.organizations?.name === "REHOBOTH GROUP" && ["pdg", "admin"].includes(String(m.role).toLowerCase()));
   if (!membership) return json({ error: "Seuls le PDG ou un administrateur autorisé peuvent inviter des utilisateurs." }, 403);
   if (role === "admin" && String(membership.role).toLowerCase() !== "pdg") {
     return json({ error: "Seul le PDG peut nommer un administrateur." }, 403);
