@@ -6,7 +6,7 @@ import {
   exportData,
   importData,
   SUPPORTED_CURRENCIES
-} from "./db.js?v=20261231-22";
+} from "./db.js?v=20261231-23";
 
 const SUPABASE_URL = "https://jwhpzqggmyojenffxsgj.supabase.co";
 const SUPABASE_KEY = "sb_publishable_iVWPQiYi187MqC931drdGA_744CkoOW";
@@ -39,7 +39,11 @@ function queueTeamMessage(message) {
   if (!userId || !remoteContext?.organizationId) throw new Error("Connectez-vous une première fois à REHOBOTH GROUP pour préparer des messages hors connexion.");
   const senderName = authSession?.user?.user_metadata?.full_name || authSession?.user?.user_metadata?.name || authSession?.user?.email?.split("@")[0] || offlineChatIdentity?.senderName || "Utilisateur";
   const item = { client_message_id: id(), organization_id: remoteContext.organizationId, sender_id: userId, sender_name: String(senderName).slice(0,100), message, created_at: new Date().toISOString(), local_status: "pending" };
-  const outbox = getChatOutbox(); outbox.push(item); saveChatOutbox(outbox); teamMessages.push(item); render(); return item;
+  const outbox = getChatOutbox(); outbox.push(item); saveChatOutbox(outbox);
+  teamMessages.push(item);
+  saveOfflineSnapshot();
+  render();
+  return item;
 }
 async function flushTeamChatOutbox() {
   if (chatSyncInProgress || !navigator.onLine || !supabase || !authSession?.user?.id || !remoteContext?.organizationId) return;
@@ -116,7 +120,7 @@ function saveOfflineSnapshot() {
   }
 }
 
-const APP_VERSION = "2026.12.31.22";
+const APP_VERSION = "2026.12.31.23";
 const app = document.getElementById("app");
 
 const CURRENCIES = {
@@ -168,9 +172,12 @@ async function initializeSupabase() {
 }
 
 function id() {
-  return crypto.randomUUID
-    ? crypto.randomUUID()
-    : Date.now().toString(36) + Math.random().toString(36).slice(2);
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  // Repli UUID v4 pour les navigateurs qui n'exposent pas crypto.randomUUID().
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, char => {
+    const random = Math.random() * 16 | 0;
+    return (char === "x" ? random : (random & 3 | 8)).toString(16);
+  });
 }
 
 function safe(value) {
@@ -573,6 +580,7 @@ async function loadRemoteContext() {
         if (payload.eventType === "INSERT" && !teamMessages.some(row => row.id === payload.new.id || (payload.new.client_message_id && row.client_message_id === payload.new.client_message_id))) {
           teamMessages.push(payload.new);
           teamMessages.sort((a,b) => new Date(a.created_at) - new Date(b.created_at));
+          saveOfflineSnapshot();
           if (activePage === "team-chat") render();
         }
       }).subscribe();
@@ -1220,8 +1228,14 @@ async function loadTeamMessages() {
     .eq("organization_id", remoteContext.organizationId)
     .order("created_at", { ascending: true })
     .limit(150);
-  if (error) { teamChatError = error.message; teamMessages = []; }
-  else { teamChatError = ""; teamMessages = data || []; }
+  if (error) {
+    // Garder la dernière copie locale : une panne réseau ne doit pas vider le chat affiché.
+    teamChatError = error.message;
+  } else {
+    teamChatError = "";
+    teamMessages = data || [];
+    saveOfflineSnapshot();
+  }
   render();
 }
 
