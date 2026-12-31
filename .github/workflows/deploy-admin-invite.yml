@@ -28,3 +28,5 @@ jobs:
             exit 1
           fi
           supabase functions deploy admin-invite-user --project-ref jwhpzqggmyojenffxsgj --yes
+
+# Redeploy trigger: run the corrected deployment workflow.
