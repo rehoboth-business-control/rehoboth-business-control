@@ -27,4 +27,4 @@ jobs:
             echo "Missing GitHub Actions secret SUPABASE_ACCESS_TOKEN"
             exit 1
           fi
-          supabase functions deploy admin-invite-user --project-ref jwhpzqggmyojenffxsgj
+          supabase functions deploy admin-invite-user --project-ref jwhpzqggmyojenffxsgj --yes
